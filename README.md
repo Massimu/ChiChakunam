@@ -1,1 +1,3 @@
 # ChiChakunam
+Responsive, static kitchen companion for GitHub Pages. Pantry matching, recipe details, meal planning, shopping, local backups and pantry JSON import. Original starter recipes are included. Personal data stays in browser storage; export backups to transfer devices. Import accepts an array of names or objects with name/ingredient and qty/quantity, or an object containing a pantry array. Other Google Apps Script data schemas may need a custom adapter. The Google Drive source files have not been copied into this repository.
+Enable Settings → Pages → Deploy from branch → main / root.
