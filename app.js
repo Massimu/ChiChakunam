@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const key='chicha-kitchen';let legacy=null;try{let raw=localStorage.getItem(key);if(raw)legacy=Kitchen.normalize(JSON.parse(raw))}catch{}
-let data=Kitchen.blank(),session=null,connection=null,syncTimer=null,syncBusy=false,syncAgain=false,lastSynced=null,baseline=null,saveQueue=Promise.resolve();
+let data=Kitchen.blank(),session=null,connection=null,syncTimer=null,syncBusy=false,syncAgain=false,lastSynced=null,baseline=null,saveQueue=Promise.resolve(),retryDelay=15000;
 let course='All',includePantry=false,nearOnly=false;let favoritesOnly=false;let tab='discover',query='',cuisine='All',ready=false,maxTime=120,toastTimer,selected=[],selectionMode=false;
 const norm=Kitchen.norm;
 function el(tag,txt,cls){let n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n}
@@ -13,7 +13,7 @@ function persist(){
  saveQueue=job;job.catch(e=>toast('Local save failed: '+e.message));return job;
 }
 function save(){if(!session){toast('Unlock your profile first');return}persist().then(()=>scheduleSync()).catch(()=>{})}
-function scheduleSync(){if(!connection||!session)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncKitchen(),5000)}
+function scheduleSync(delay=5000){if(!connection||!session)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncKitchen(),delay)}
 async function syncKitchen(){
  if(!connection||!session||!navigator.onLine)return;
  if(syncBusy){syncAgain=true;return}
@@ -31,9 +31,17 @@ async function syncKitchen(){
   if(!remote||sent!==JSON.stringify(remote.value.kitchen)){
    c.sha=await ChichaProfile.write(c.repo,c.token,u.id,u.pin,{username:u.username,profileId:u.id,kitchen:data},remote?.sha||null);
   }else c.sha=remote.sha;
-  baseline=JSON.parse(sent);lastSynced=sent;profileStatus('Private backup synchronized');
+  if(session!==u||connection!==c)return;
+  retryDelay=15000;baseline=JSON.parse(sent);lastSynced=sent;profileStatus('Private backup synchronized');
+  if(u.remembered&&session===u){try{await ChichaDevice.saveBaseline(u.username,baseline)}catch(e){console.warn('Device checkpoint unavailable',e)}}
   if(JSON.stringify(data)!==sent)syncAgain=true;
- }catch(e){profileStatus('Sync paused · '+e.message);toast('Sync paused: '+e.message)}
+ }catch(e){
+  if(session!==u||connection!==c)return;
+  profileStatus('Sync paused · '+e.message);
+  if(e instanceof TypeError||/GitHub (409|422|429|5\d\d)/.test(e.message)){
+   scheduleSync(retryDelay);retryDelay=Math.min(retryDelay*2,300000);
+  }else toast('Sync paused: '+e.message);
+ }
  finally{syncBusy=false;if(syncAgain){syncAgain=false;scheduleSync()}}
 }
 addEventListener('online',()=>syncKitchen());
@@ -154,37 +162,85 @@ function field(d,label,type='text'){let l=el('label',label),i=el('input');i.type
 function profileStatus(s){let n=$('profile-status');if(n)n.textContent=s;let indicator=$('sync-indicator');if(indicator)indicator.textContent=s}
 addEventListener('offline',()=>profileStatus('Offline · saved locally'));
 function profileFields(d){
- let mode=el('select');for(let [v,t] of [['login','Sign in / restore'],['create','Create profile']]){let o=el('option',t);o.value=v;mode.append(o)}d.append(mode);
- let username=field(d,'Username'),pin=field(d,'Six-digit PIN','password'),repo=field(d,'Private GitHub repository'),token=field(d,'GitHub token','password'),id=field(d,'Shared profile ID (required to restore)'),status=el('p');status.id='profile-status';
- pin.inputMode='numeric';pin.maxLength=6;token.autocomplete='off';id.autocomplete='off';d.append(status);
- let help=el('p','Create a private repository and a fine-grained token with Contents read/write. Keep your profile ID secret. It is required with your PIN on another device.','muted');d.append(help);
- d.append(btn('Continue securely',async()=>{
+ let mode=el('select');for(let [v,t] of [['login','Sign in'],['create','Create profile']]){let o=el('option',t);o.value=v;mode.append(o)}d.append(mode);
+ let username=field(d,'Username'),pin=field(d,'Six-digit PIN','password');
+ username.autocomplete='username';pin.autocomplete='current-password';pin.inputMode='numeric';pin.maxLength=6;
+ let details=el('details');details.append(el('summary','New device or new profile setup'));
+ let pairing=field(details,'Private pairing code (optional)','password');
+ let repo=field(details,'Private GitHub repository'),token=field(details,'GitHub token','password'),id=field(details,'Existing profile ID (manual restore)');
+ token.autocomplete='off';pairing.autocomplete='off';id.autocomplete='off';d.append(details);
+ let remember=el('input');remember.type='checkbox';remember.checked=true;let label=el('label',null,'pill');label.append(remember,document.createTextNode(' Keep me signed in on this device'));d.append(label);
+ let status=el('p');status.id='profile-status';d.append(status);
+ d.append(el('p','On a trusted browser, the app remembers your session. For a new browser, pair it privately once from a signed-in device, or enter your repository credentials.','muted'));
+ let submit=btn('Continue securely',async()=>{
+  submit.disabled=true;
   let name=username.value.trim(),p=pin.value,t=token.value.trim(),r=repo.value.trim(),share=id.value.trim().toLowerCase();
   try{
-   if(!name||!/^\d{6}$/.test(p)||!r||!t)throw Error('Enter username, six-digit PIN, private repository and token.');
+   if(!name||!/^\d{6}$/.test(p))throw Error('Enter your username and six-digit PIN.');
+   let saved=null;
+   if(mode.value==='login'){
+    if(pairing.value.trim()){
+     let paired=await ChichaDevice.unpair(pairing.value);
+     if(paired.username!==name)throw Error('Pairing code belongs to a different username.');
+     share=paired.id;r=paired.repo;t=paired.token;
+    }else if(!r&&!t&&!share){
+     try{saved=await ChichaDevice.read(name)}catch{}
+     if(!saved)throw Error('This browser is not paired. Use a private pairing code or enter the repository, token and profile ID.');
+     // Verify the PIN against the encrypted local profile before using saved credentials.
+     let local=await ChichaProfile.localRead(saved.id,p);
+     if(!local||local.username!==name)throw Error('Incorrect PIN or missing local profile.');
+     share=saved.id;r=saved.repo;t=saved.token;
+    }
+   }
+   if(!r||!t)throw Error('Open setup and enter the private repository and token, or use a pairing code.');
    if(mode.value==='create')share=ChichaProfile.id();else ChichaProfile.validate(share,p);
    status.textContent='Checking private profile…';
-   let remote=await ChichaProfile.read(r,t,share,p);
-   if(mode.value==='login'&&!remote)throw Error('Profile not found in this repository.');
-   if(remote&&remote.value.username!==name)throw Error('Username does not match the profile.');
-   let local=await ChichaProfile.localRead(share,p);
-   if(local&&local.username!==name)throw Error('Local username does not match.');
+   let remote=null,local=null;
+   try{local=await ChichaProfile.localRead(share,p)}catch(e){throw e}
+   if(navigator.onLine){
+    try{remote=await ChichaProfile.read(r,t,share,p)}catch(e){if(!saved||!local||!/^GitHub (5\d\d|429)/.test(e.message))throw e;status.textContent='Using local copy; sync will retry.'}
+   }else if(!saved||!local)throw Error('Connect to the internet to pair or restore this profile.');
+   if(mode.value==='login'&&!remote&&!local)throw Error('Profile not found in this repository.');
+   if(mode.value==='create'&&!navigator.onLine)throw Error('Connect to create a profile.');
+   if((remote&&remote.value.username!==name)||(local&&local.username!==name))throw Error('Username does not match the profile.');
    let initial=remote?.value.kitchen||local?.kitchen||Kitchen.blank();
-   if(local&&remote)initial=Kitchen.merge(remote.value.kitchen,local.kitchen);
+   if(local&&remote){
+    let checkpoint=null;try{checkpoint=await ChichaDevice.readBaseline(name)}catch{}
+    initial=checkpoint&&saved?Kitchen.reconcile(checkpoint,local.kitchen,remote.value.kitchen):Kitchen.merge(remote.value.kitchen,local.kitchen);
+   }
    if(mode.value==='create'&&legacy&&confirm('Import the existing kitchen on this device into your new private profile?'))initial=Kitchen.merge(initial,legacy);
    initial.profileId=share;
    let value={username:name,profileId:share,kitchen:initial};
-   if(!remote)await ChichaProfile.write(r,t,share,p,value,null);
+   if(mode.value==='create')await ChichaProfile.write(r,t,share,p,value,null);
    await ChichaProfile.localSave(share,p,value);
-   session={id:share,pin:p,username:name};connection={repo:ChichaProfile.repo(r),token:t};data=Kitchen.normalize(initial);baseline=remote?JSON.parse(JSON.stringify(remote.value.kitchen)):JSON.parse(JSON.stringify(initial));lastSynced=null;
-   // Legacy copies remain available until the user explicitly removes them.
-   pin.value=token.value='';$('profile-modal').close();$('profile-btn').textContent=name;profileStatus('Connected · syncing');render();scheduleSync();
+   let repoName=ChichaProfile.repo(r),remembered=false;
+   if(remember.checked){
+    try{await ChichaDevice.remember({username:name,id:share,pin:p,repo:repoName,token:t});remembered=true}
+    catch(e){toast('Device could not be remembered: '+e.message)}
+   }
+   session={id:share,pin:p,username:name,remembered};connection={repo:repoName,token:t};data=Kitchen.normalize(initial);
+   baseline=remote?JSON.parse(JSON.stringify(remote.value.kitchen)):null;lastSynced=null;
+   if(remembered&&baseline){try{await ChichaDevice.saveBaseline(name,baseline)}catch{}}
+   pin.value=token.value=pairing.value='';$('profile-modal').close();$('profile-btn').textContent=name;profileStatus('Connected · syncing');render();scheduleSync();
    if(mode.value==='create')showShareId();
-  }catch(e){status.textContent=e.message}
- },'primary'));
+  }catch(e){status.textContent=e.message;details.open=true}
+  finally{submit.disabled=false}
+ },'primary');d.append(submit);
 }
 function openProfile(){
  let d=$('profile-content');d.replaceChildren(el('h2','Your kitchen profile'));profileFields(d);if(!$('profile-modal').open)$('profile-modal').showModal();
+}
+async function resumeDevice(){
+ try{
+  if(typeof ChichaDevice==='undefined')return false;
+  let saved=await ChichaDevice.active();if(!saved)return false;
+  let local=await ChichaProfile.localRead(saved.id,saved.pin);
+  if(!local||local.username!==saved.username)throw Error('Remembered local profile is unavailable.');
+  let checkpoint=await ChichaDevice.readBaseline(saved.username);
+  session={id:saved.id,pin:saved.pin,username:saved.username,remembered:true};
+  connection={repo:saved.repo,token:saved.token};data=Kitchen.normalize(local.kitchen);data.profileId=saved.id;baseline=checkpoint;
+  $('profile-btn').textContent=saved.username;profileStatus(navigator.onLine?'Restored · syncing':'Restored · offline');render();if(navigator.onLine)syncKitchen();return true;
+ }catch(e){console.warn('Device restore unavailable',e);return false}
 }
 function showShareId(){
  let d=modal('Your private profile ID');d.append(el('p','Save this secret ID in your password manager. On another device enter it with your username, PIN, private repository and token.'));
@@ -192,10 +248,29 @@ function showShareId(){
 }
 $('profile-btn').onclick=()=>{
  if(!session){openProfile();return}
- let d=modal('Profile & backup');d.append(el('p',session.username),el('p',connection?'Connected to '+connection.repo:'Sync disconnected'),btn('Show secret profile ID',()=>showShareId()),btn('Sync now',()=>syncKitchen()),btn('Export kitchen JSON',()=>download('chichakunam-backup.json',data)),btn('Lock profile',async()=>{
-  await saveQueue.catch(()=>{});clearTimeout(syncTimer);connection=null;session=null;baseline=null;data=Kitchen.blank();selected=[];selectionMode=false;$('modal').close();$('profile-btn').textContent='Sign in';profileStatus('Locked');render();openProfile();
- }));
+ let d=modal('Profile & backup');d.append(el('p',session.username),el('p',connection?'Connected to '+connection.repo:'Sync disconnected'),btn('Show secret profile ID',()=>showShareId()),btn('Sync now',()=>syncKitchen()),btn('Pair another device',async()=>{
+  try{let code=await ChichaDevice.pair({username:session.username,id:session.id,repo:connection.repo,token:connection.token});
+   let p=modal('Private device pairing'),box=el('textarea');p.append(el('p','Secret code grants repository access. Share privately within 15 minutes. On the other device enter your username, PIN and this code.'),box);box.value=code;box.readOnly=true;p.append(btn('Copy code',async()=>{try{await navigator.clipboard.writeText(code);toast('Copied')}catch{box.select()}}));
+  }catch(e){toast(e.message)}
+ }),btn('Reconnect GitHub',()=>{
+  let form=modal('Reconnect private repository'),repo=field(form,'Private repository'),token=field(form,'New GitHub token','password');
+  repo.value=connection.repo;token.autocomplete='off';
+  form.append(btn('Verify and reconnect',async()=>{
+   try{
+    let r=ChichaProfile.repo(repo.value),t=token.value.trim(),remote=await ChichaProfile.read(r,t,session.id,session.pin);
+    if(!remote||remote.value.username!==session.username)throw Error('This repository does not contain your profile.');
+    connection={repo:r,token:t};if(session.remembered)await ChichaDevice.remember({username:session.username,id:session.id,pin:session.pin,repo:r,token:t});
+    token.value='';$('modal').close();scheduleSync();toast('Repository reconnected');
+   }catch(e){toast(e.message)}
+  },'primary'));
+ }),btn('Export kitchen JSON',()=>download('chichakunam-backup.json',data)),btn('Forget this device',async()=>{
+  if(!confirm('Remove saved sign-in credentials from this browser?'))return;
+  try{await ChichaDevice.forget(session.username);await lockSession()}catch(e){toast(e.message)}
+ }),btn('Lock profile',async()=>{await lockSession()}));
 };
+async function lockSession(){
+  await saveQueue.catch(()=>{});try{await ChichaDevice.lock()}catch{}clearTimeout(syncTimer);connection=null;session=null;baseline=null;data=Kitchen.blank();selected=[];selectionMode=false;$('modal').close();$('profile-btn').textContent='Sign in';profileStatus('Locked');render();openProfile();
+}
 $('backup').onclick=()=>{
  if(!session){openProfile();return}
  let d=modal('Backup & import');d.append(el('p','Exports contain unencrypted kitchen data. Keep them private.'),btn('Export full kitchen backup',()=>download('chichakunam-backup.json',data),'primary'));
@@ -215,4 +290,4 @@ let installPrompt=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;let b=$('install');if(b)b.hidden=false});
 $('install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;return}let d=modal('Install ChiChakunam');d.append(el('p','On iPhone or iPad, open in Safari, tap Share, then Add to Home Screen.'),el('p','On Android, open in Chrome, tap the menu, then Install app or Add to Home screen.'));};
 addEventListener('appinstalled',()=>{installPrompt=null;toast('App installed')});
-render();openProfile();loadCollection();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+render();resumeDevice().then(ok=>{if(!ok)openProfile()});loadCollection();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
