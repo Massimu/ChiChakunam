@@ -1,18 +1,45 @@
 (function(root){
 'use strict';
 const aliases={eggs:'egg',eier:'egg',ei:'egg',tomatoes:'tomato',tomaten:'tomato',potatoes:'potato',kartoffeln:'potato',kartoffel:'potato',onions:'onion',zwiebel:'onion',zwiebeln:'onion',reis:'rice',milch:'milk',garlics:'garlic',knoblauch:'garlic',lentil:'lentils',linsen:'lentils',chickpea:'chickpeas',kichererbsen:'chickpeas',bean:'beans',bohnen:'beans',yoghurt:'yogurt',joghurt:'yogurt',butter:'butter',parsley:'parsley',petersilie:'parsley',kurkuma:'turmeric',safran:'saffron',gurke:'cucumber',apfel:'apple',haferflocken:'oats',روغن:'oil','برنج':'rice','پیاز':'onion','گوجه فرنگی':'tomato','تخم مرغ':'egg','عدس':'lentils','سیب زمینی':'potato'};
-function norm(s){let x=String(s||'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');return aliases[x]||x}
-const blank=()=>({version:2,pantry:[],shopping:[],plan:{},cooked:[],customRecipes:[],ingredients:[]});
+function fold(s){return String(s||'').normalize('NFKC').toLowerCase().replace(/ي|ى/g,'ی').replace(/ك/g,'ک').replace(/[\u200c\u200d\u200e\u200f\u064b-\u065f]/g,' ').replace(/\s+/g,' ').trim()}
+const canonical=new Map(),memo=new Map();
+function norm(s){let x=fold(s);if(memo.has(x))return memo.get(x);
+ if(!canonical.size&&root.ChichaCatalog)for(let i of root.ChichaCatalog.ingredients)for(let v of [i.id,i.en,i.fa])canonical.set(fold(v),fold(i.en));
+ let value=canonical.get(x)||x;value=aliases[value]||value;memo.set(x,value);return value}
+function search(s,q){let words=fold(q).split(' ').filter(Boolean);let text=fold(s);return words.every(w=>text.includes(w))}
+const blank=()=>({version:2,profileId:'',notes:[],pantry:[],shopping:[],plan:{},cooked:[],customRecipes:[],ingredients:[]});
 function item(x){if(typeof x==='string')return {name:x.trim(),qty:'',category:'Other',expiry:''};if(!x||typeof x!=='object')return null;return {name:String(x.name||x.ingredient||x.title||'').trim(),qty:String(x.qty??x.quantity??''),category:String(x.category||'Other'),expiry:String(x.expiry||'')}}
 function recipe(x,id){if(!x||typeof x!=='object')return null;let name=String(x.name||x.title||'').trim();let raw=x.ingredients;if(!name||!Array.isArray(raw))return null;let ingredients=raw.map(i=>typeof i==='string'?i:String(i?.name||i?.ingredient||'')).filter(Boolean);if(!ingredients.length)return null;return {id:String(x.id??id),name,type:String(x.type||x.cuisine||'Other'),time:Number(x.time||x.minutes)||30,ingredients,steps:Array.isArray(x.steps)?x.steps.join('\n'):String(x.steps||x.instructions||'')}}
 function mergeItems(a,b){let m=new Map();for(let x of [...a,...b]){let v=item(x);if(v?.name)m.set(norm(v.name),v)}return [...m.values()]}
-function normalize(data){let d=blank();if(!data||typeof data!=='object')return d;d.pantry=mergeItems([],Array.isArray(data.pantry)?data.pantry:[]);d.shopping=[...new Set((Array.isArray(data.shopping)?data.shopping:[]).map(x=>typeof x==='string'?x:x?.name).filter(Boolean))];d.plan=data.plan&&typeof data.plan==='object'&&!Array.isArray(data.plan)?data.plan:{};d.cooked=Array.isArray(data.cooked)?data.cooked:[];d.customRecipes=(Array.isArray(data.customRecipes)?data.customRecipes:[]).map((r,i)=>recipe(r,'import-'+i)).filter(Boolean);d.ingredients=mergeItems([],Array.isArray(data.ingredients)?data.ingredients:[]);return d}
+function normalize(data){let d=blank();if(!data||typeof data!=='object')return d;d.profileId=typeof data.profileId==='string'?data.profileId:'';d.notes=Array.isArray(data.notes)?data.notes.filter(n=>typeof n?.text==='string'):[];d.pantry=mergeItems([],Array.isArray(data.pantry)?data.pantry:[]);d.shopping=[...new Set((Array.isArray(data.shopping)?data.shopping:[]).map(x=>typeof x==='string'?x:x?.name).filter(Boolean))];d.plan=data.plan&&typeof data.plan==='object'&&!Array.isArray(data.plan)?data.plan:{};d.cooked=Array.isArray(data.cooked)?data.cooked:[];d.customRecipes=(Array.isArray(data.customRecipes)?data.customRecipes:[]).map((r,i)=>recipe(r,'import-'+i)).filter(Boolean);d.ingredients=mergeItems([],Array.isArray(data.ingredients)?data.ingredients:[]);return d}
 function match(r,pantry){let p=new Set(pantry.map(x=>norm(x.name)));let missing=r.ingredients.filter(i=>!p.has(norm(i)));return {...r,missing,coverage:1-missing.length/r.ingredients.length}}
 function rank(recipes,pantry){return recipes.map(r=>match(r,pantry)).sort((a,b)=>b.coverage-a.coverage||a.time-b.time)}
 function parseImport(raw,filename=''){let result={pantry:[],shopping:[],customRecipes:[],ingredients:[],plan:{},cooked:[]};if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&('pantry'in raw||'customRecipes'in raw)){return normalize(raw)}
 let arr=Array.isArray(raw)?raw:raw?.recipes||raw?.ingredients||[];if(!Array.isArray(arr))throw Error('Unsupported JSON structure');let kind=/recipe|cuisine/i.test(filename)||arr.some(x=>x&&Array.isArray(x.ingredients))?'recipes':/pantry/i.test(filename)?'pantry':'ingredients';
 if(kind==='recipes')result.customRecipes=arr.map((r,i)=>recipe(r,'import-'+norm(r?.name||r?.title||i))).filter(Boolean);
 else result[kind]=mergeItems([],arr);return normalize(result)}
-function merge(a,b){let d=normalize(a),v=normalize(b);d.pantry=mergeItems(d.pantry,v.pantry);d.ingredients=mergeItems(d.ingredients,v.ingredients);d.shopping=[...new Set([...d.shopping,...v.shopping])];let m=new Map([...d.customRecipes,...v.customRecipes].map(r=>[norm(r.name),r]));d.customRecipes=[...m.values()];d.plan={...d.plan,...v.plan};d.cooked=[...new Map([...d.cooked,...v.cooked].map(c=>[JSON.stringify(c),c])).values()];return d}
-const api={norm,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
+function merge(a,b){let d=normalize(a),v=normalize(b);d.profileId=v.profileId||d.profileId;d.notes=[...new Map([...d.notes,...v.notes].map(n=>[n.name+'|'+n.text,n])).values()];d.pantry=mergeItems(d.pantry,v.pantry);d.ingredients=mergeItems(d.ingredients,v.ingredients);d.shopping=[...new Set([...d.shopping,...v.shopping])];let m=new Map([...d.customRecipes,...v.customRecipes].map(r=>[norm(r.name),r]));d.customRecipes=[...m.values()];d.plan={...d.plan,...v.plan};d.cooked=[...new Map([...d.cooked,...v.cooked].map(c=>[JSON.stringify(c),c])).values()];return d}
+// Three-way merge retains deletions made since the last successful sync.
+function reconcile(base,local,remote){
+ let b=normalize(base),l=normalize(local),r=normalize(remote),out=normalize(l);
+ function combine(ba,la,ra,key){
+  let bm=new Map(ba.map(x=>[key(x),x])),lm=new Map(la.map(x=>[key(x),x])),rm=new Map(ra.map(x=>[key(x),x])),result=[];
+  let eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  for(let id of new Set([...bm.keys(),...lm.keys(),...rm.keys()])){
+   let bv=bm.get(id),lv=lm.get(id),rv=rm.get(id),value=eq(lv,bv)?rv:lv;
+   if(value!==undefined)result.push(value);
+  }return result;
+ }
+ out.pantry=combine(b.pantry,l.pantry,r.pantry,x=>norm(x.name));
+ out.ingredients=combine(b.ingredients,l.ingredients,r.ingredients,x=>norm(x.name));
+ out.customRecipes=combine(b.customRecipes,l.customRecipes,r.customRecipes,x=>String(x.id));
+ out.shopping=combine(b.shopping,l.shopping,r.shopping,norm);
+ out.cooked=combine(b.cooked,l.cooked,r.cooked,x=>JSON.stringify(x));
+ out.notes=combine(b.notes,l.notes,r.notes,x=>x.name+'|'+x.text);
+ let entries=o=>Object.entries(o.plan);
+ out.plan=Object.fromEntries(combine(entries(b),entries(l),entries(r),x=>x[0]));
+ // Plan entries are pairs, so convert the merged pairs to an object.
+ out.profileId=r.profileId||l.profileId;return out;
+}
+const api={reconcile,fold,search,norm,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
 })(globalThis);

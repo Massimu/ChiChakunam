@@ -1,20 +1,24 @@
 # ChiChakunam Kitchen
 
-A responsive, installable GitHub Pages kitchen companion. No paid API is required.
+A responsive, installable GitHub Pages kitchen companion. The public application contains an original bilingual discovery catalog and starter recipes. Personal kitchen data stays in browser storage until you explicitly connect a private repository.
 
-## Setup
-In repository Settings → Pages select Deploy from a branch, main, / (root). Open the Pages URL once online. Use your browser's Install app or Add to Home Screen option. Offline use is available after the app shell is cached. Browser storage can be evicted, so keep independent backups.
+## Use
+Open Discover, choose ingredients in English or Persian, then select Find meals with selection. Use my pantry instead to match your saved inventory. Search dishes and ingredients in either language, select suggestions, filter by cuisine, and open linked recipe details. Pantry supports quantity and expiry, shopping lists, meal plans, cooking history and custom recipes.
 
-## Kitchen
-Add pantry items with quantities and optional expiry dates. Discover ranks recipes by ingredient coverage, with time, cuisine, search and ready-to-cook filters. Open a recipe for its method and missing ingredients. Plan meals, maintain a shopping list and record cooked meals. Matching uses ingredient names and a small set of English, German and Persian aliases. Coverage does not establish sufficient quantities or food safety. Verify ingredients and expiry before cooking.
+The catalog contains 87 bilingual ingredient guides. Its ingredient lists are indicative, and most catalog entries have no preparation method. Save a private recipe with your own method, or import your recipe JSON. Availability is based on ingredient names and does not check quantities or food safety. Verify storage and expiry separately. Catalog cooking times are placeholders.
+
+## Private profile and synchronization
+1. Create a private GitHub repository initialized with a README. Each learner should have their own repository.
+2. Create a fine-grained GitHub token restricted to that repository with Contents read/write permission.
+3. In Backup & sync enter the repository, token and a unique backup passphrase of at least 10 characters. Connect automatic sync.
+4. On another device enter the same repository and passphrase and a valid token. The optional profile ID checks the intended profile. The encrypted backup supplies the profile ID. Confirm merging local entries when prompted.
+
+One profile is stored per private repository at chichakunam/kitchen.enc.json. Credentials remain in memory and must be entered again after a reload. Sync runs while the app is open and connected, after edits and periodically. GitHub SHA checks protect concurrent writes. Within a connected session, three-way reconciliation preserves deletions and merges independent changes. Simultaneous edits to the same entry favor the local device. Reconnect after errors. Git history retains previous encrypted versions. Keep a safe independent export and your passphrase.
 
 ## Import and backups
-Backup & sync exports the entire kitchen as JSON. Import multiple JSON files together. Recognized formats include a pantry array of strings or objects with name/ingredient and qty/quantity, ingredient arrays, recipe arrays with name/title, ingredients, steps/instructions and optional time/type, and full ChiChakunam backups. Imports merge by normalized name. The previous local snapshot can be restored. Keep downloaded backups somewhere safe.
+Export full kitchen JSON from Backup & sync. Import compatible pantry, ingredient, recipe or full backup JSON files. Markdown and text files are kept as private notes and can be used to create recipes manually. Your uploaded recipe notes have not been published verbatim. Export or import them on your device if you want to retain the complete original methods. Local storage and plain JSON exports are not encrypted. GitHub backups use AES-GCM with a PBKDF2-derived key.
 
-For cross-device sync create a private GitHub repository with an initial README. Generate a fine-grained token restricted to that repository with Contents read/write permission. In Backup & sync enter owner/name, token and a unique backup passphrase of at least 10 characters. Connect on each device using the same repository and passphrase. The app combines data, uploads an AES-GCM encrypted backup and checks GitHub's file SHA to protect concurrent updates. Sync runs while the app is open and connected, after edits and periodically. Reconnect after reloading because credentials remain only in memory. A conflicting write can be retried by reconnecting. GitHub commit history retains earlier encrypted copies. Store the passphrase safely. Local browser data and exported JSON are unencrypted. Never put tokens or personal data in the public app repository.
+## Deployment and checks
+In Settings → Pages select Deploy from a branch, main, / (root). Open the site online once to cache the app. Install via the browser's Add to Home Screen option. Browser storage can be evicted.
 
-## Google Apps Script migration
-The Google Drive folder listing includes pantry, ingredient, Persian and other recipe JSON files. Their contents and Apps Script source have not been bundled. Export the files from Drive and import supported JSON files through Backup & sync. Custom schemas may need an adapter. Google Drive does not automatically synchronize with this app.
-
-## Development
-Run `node tests.cjs` for matching and import tests. Serve this directory with any static web server. The starter recipes are original examples. Review all imported data and instructions before cooking.
+Run `node tests.cjs` and `node ui-test.cjs` for offline checks. The Google Drive folder is not automatically connected. Its source databases require export and schema verification before complete migration.
