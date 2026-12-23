@@ -38,3 +38,9 @@ The app adds 29 original bilingual soup, cake and dessert guides with English an
 An additional 75 original bilingual guides cover appetizers, main dishes, soups, desserts, cakes, salads, bread, dips, snacks and sandwiches. Category labels are searchable and may overlap. Some imported categories are inferred from titles or source tags and should be checked.
 
 In Recipes → Add your recipe, enter ingredients individually, optional amounts, cooking instructions, cuisine and any combination of food labels. Personal recipes can be edited or deleted from their detail view and follow the existing encrypted profile backup flow. Amounts are displayed separately from ingredient names for matching. Add a Persian title and method if desired.
+
+
+## Cooking and discovery
+Choose Cook this dish, then Finish cooking · review pantry. For each matching saved item, leave it unchanged, mark it unused or finished, or enter the remaining quantity. Changes and cooking history are saved only after confirmation and follow the existing private sync flow. Expired and temporary selection items are not changed. If another device changed an item during review, reopen the review before editing that item.
+
+Background catalog and sync updates defer full view refreshes while a form has an unfinished draft or a dialog is open. Drafts remain in the current page until submitted or the user navigates away. Recommendation sorting supports best match, fewest missing, use soon (within three days of recorded expiry), and variety based on the last seven days of cooking history. These are name-based suggestions and do not verify food safety or quantities.

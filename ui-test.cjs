@@ -11,3 +11,12 @@ for(let tab of ['pantry','discover','recipes','shop','plan','history'])vm.runInC
 console.log('All main views rendered');
 
 vm.runInContext('editRecipe()',ctx);assert.ok(ids.get('dialog').children.length>10);
+
+// A background update must defer replacing a view with an unfinished draft.
+vm.runInContext('viewDraft=true;refreshView()',ctx);
+assert.equal(vm.runInContext('refreshPending',ctx),true);
+vm.runInContext('render()',ctx);
+assert.equal(vm.runInContext('viewDraft',ctx),false);
+vm.runInContext("cookDish({id:'test',name:'Rice',ingredients:['Rice'],steps:'Cook'});reviewCooking({id:'test',name:'Rice',ingredients:['Rice']})",ctx);
+assert.ok(ids.get('dialog').children.length>=3);
+console.log('Draft deferral and cooking views passed');

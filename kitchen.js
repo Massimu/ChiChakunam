@@ -35,6 +35,50 @@ function match(r,pantry){
  let matched=unique.length-missing.length;
  return {...r,missing,matched,coverage:unique.length?matched/unique.length:0}
 }
+// Build a review from real pantry entries only. Temporary selections are never inventory.
+function cookingInventory(recipe,pantry,today){
+ let seen=new Set(),rows=[];
+ for(let ingredient of recipe.ingredients||[]){
+  let keys=ingredientKeys(ingredient);
+  let p=pantry.find(x=>(!x.expiry||x.expiry>=today)&&keys.includes(norm(x.name)));
+  if(!p||seen.has(norm(p.name)))continue;
+  seen.add(norm(p.name));rows.push({key:norm(p.name),ingredient,original:JSON.parse(JSON.stringify(p)),state:'keep',quantity:''});
+ }return rows;
+}
+// Validate the complete review before changing any inventory. A remote edit can
+// arrive while the cooking screen is open, so never overwrite changed entries.
+function applyCooking(pantry,rows){
+ for(let row of rows){
+  if(!['finished','remaining'].includes(row.state))continue;
+  let current=pantry.find(p=>norm(p.name)===row.key);
+  if(!current||JSON.stringify(current)!==JSON.stringify(row.original))throw Error('Pantry changed while cooking. Reopen the cooking review.');
+  if(row.state==='remaining'&&!String(row.quantity||'').trim())throw Error('Enter the remaining quantity or choose Leave unchanged.');
+ }
+ return pantry.flatMap(p=>{
+  let row=rows.find(r=>r.key===norm(p.name));
+  if(!row||row.state==='keep'||row.state==='unused')return [p];
+  if(row.state==='finished')return [];
+  return [{...p,qty:String(row.quantity).trim()}];
+ });
+}
+// Explain recommendations using actual pantry matches and recorded cooking history.
+function recommend(recipes,pantry,history,today,mode='Best match'){
+ let now=Date.parse(today+'T00:00:00Z'),soon=new Set();
+ for(let p of pantry){
+  let days=(Date.parse(p.expiry+'T00:00:00Z')-now)/86400000;
+  if(p.expiry&&days>=0&&days<=3)soon.add(norm(p.name));
+ }
+ let recent=new Set((history||[]).filter(c=>Number(c.at)>=now-7*86400000).map(c=>String(c.id)));
+ let list=rank(recipes,pantry).map(r=>{
+  let soonItems=[...new Set(r.ingredients.flatMap(ingredientKeys).filter(k=>soon.has(k)))];
+  return {...r,soonItems,recentlyCooked:recent.has(String(r.id))};
+ });
+ let best=(a,b)=>b.coverage-a.coverage||a.missing.length-b.missing.length||b.matched-a.matched;
+ if(mode==='Fewest missing')list.sort((a,b)=>a.missing.length-b.missing.length||best(a,b));
+ if(mode==='Use soon')list.sort((a,b)=>Number(b.soonItems.length>0)-Number(a.soonItems.length>0)||best(a,b)||b.soonItems.length-a.soonItems.length);
+ if(mode==='More variety')list.sort((a,b)=>Number(a.recentlyCooked)-Number(b.recentlyCooked)||best(a,b));
+ return list;
+}
 function rank(recipes,pantry){return recipes.map(r=>match(r,pantry)).sort((a,b)=>b.coverage-a.coverage||a.missing.length-b.missing.length||b.matched-a.matched||(a.time||30)-(b.time||30))}
 function parseImport(raw,filename=''){let result={pantry:[],shopping:[],customRecipes:[],ingredients:[],plan:{},cooked:[]};if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&('pantry'in raw||'customRecipes'in raw)){return normalize(raw)}
 let arr=Array.isArray(raw)?raw:raw?.recipes||raw?.ingredients||[];if(!Array.isArray(arr))throw Error('Unsupported JSON structure');let kind=/recipe|cuisine/i.test(filename)||arr.some(x=>x&&Array.isArray(x.ingredients))?'recipes':/pantry/i.test(filename)?'pantry':'ingredients';
@@ -64,5 +108,5 @@ function reconcile(base,local,remote){
  // Plan entries are pairs, so convert the merged pairs to an object.
  out.profileId=r.profileId||l.profileId;return out;
 }
-const api={reconcile,fold,search,norm,ingredientKeys,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
+const api={reconcile,fold,search,norm,ingredientKeys,recommend,cookingInventory,applyCooking,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
 })(globalThis);
