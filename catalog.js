@@ -169,5 +169,5 @@ Bahar spring rice|برنج سبزیجات|Persian|rice herbs carrot peas
 Chicken cutlet|کتلت مرغ|Persian|chicken potato egg onion bread
 Apple cinnamon loaf|کیک سیب و دارچین|Dessert|apple flour cinnamon egg sugar milk
 Pumpkin yogurt cake|کیک ماست و کدو|Dessert|pumpkin yogurt flour egg sugar oil`.split('\n').map((l,i)=>{let [en,fa,type,ids]=l.split('|');return {id:'catalog-'+i,name:en,fa,type,time:35,ingredients:ids.split(' ').map(id=>ingredients.find(x=>x.id===id)?.en.toLowerCase()||id),steps:'',catalog:true}});
-const api={ingredients,recipes};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ChichaCatalog=api;
+const api={ingredients,recipes:recipes.filter(r=>r.type!=='German')};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ChichaCatalog=api;
 })(globalThis);

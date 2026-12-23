@@ -5,22 +5,22 @@ function fold(s){return String(s||'').normalize('NFKC').toLowerCase().replace(/Ù
 const canonical=new Map(),memo=new Map();let taxonomyReady=false;
 function norm(s){let x=fold(s);if(memo.has(x))return memo.get(x);
  if(!taxonomyReady){if(root.ChichaCatalog)for(let i of root.ChichaCatalog.ingredients)for(let v of [i.id,i.en,i.fa])canonical.set(fold(v),fold(i.en));
- if(root.ChichaTaxonomy)for(let [en,fa,de,alt] of root.ChichaTaxonomy)for(let v of [en,...fa,...de,...alt])if(!canonical.has(fold(v)))canonical.set(fold(v),fold(en));
+ if(root.ChichaTaxonomy)for(let [en,fa,de,alt] of root.ChichaTaxonomy)for(let v of [en,...fa,...alt])if(!canonical.has(fold(v)))canonical.set(fold(v),fold(en));
  taxonomyReady=true;}
  let value=canonical.get(x)||x;value=aliases[value]||value;memo.set(x,value);return value}
 function search(s,q){let words=fold(q).split(' ').filter(Boolean);let text=fold(s);return words.every(w=>text.includes(w))}
-const blank=()=>({version:2,profileId:'',notes:[],pantry:[],shopping:[],plan:{},cooked:[],customRecipes:[],ingredients:[]});
+const blank=()=>({version:2,profileId:'',favorites:[],notes:[],pantry:[],shopping:[],plan:{},cooked:[],customRecipes:[],ingredients:[]});
 function item(x){if(typeof x==='string')return {name:x.trim(),qty:'',category:'Other',expiry:''};if(!x||typeof x!=='object')return null;return {name:String(x.name||x.ingredient||x.title||'').trim(),qty:String(x.qty??x.quantity??''),category:String(x.category||'Other'),expiry:String(x.expiry||'')}}
 function recipe(x,id){if(!x||typeof x!=='object')return null;let name=String(x.name||x.title||'').trim();let raw=x.ingredients;if(!name||!Array.isArray(raw))return null;let ingredients=raw.map(i=>typeof i==='string'?i:String(i?.name||i?.ingredient||'')).filter(Boolean);if(!ingredients.length)return null;return {id:String(x.id??id),name,type:String(x.type||x.cuisine||'Other'),time:Number(x.time||x.minutes)||30,ingredients,steps:Array.isArray(x.steps)?x.steps.join('\n'):String(x.steps||x.instructions||''),fa:x.fa||'',tags:Array.isArray(x.tags)?x.tags:[],source:x.source||null}}
 function mergeItems(a,b){let m=new Map();for(let x of [...a,...b]){let v=item(x);if(v?.name)m.set(norm(v.name),v)}return [...m.values()]}
-function normalize(data){let d=blank();if(!data||typeof data!=='object')return d;d.profileId=typeof data.profileId==='string'?data.profileId:'';d.notes=Array.isArray(data.notes)?data.notes.filter(n=>typeof n?.text==='string'):[];d.pantry=mergeItems([],Array.isArray(data.pantry)?data.pantry:[]);d.shopping=[...new Set((Array.isArray(data.shopping)?data.shopping:[]).map(x=>typeof x==='string'?x:x?.name).filter(Boolean))];d.plan=data.plan&&typeof data.plan==='object'&&!Array.isArray(data.plan)?data.plan:{};d.cooked=Array.isArray(data.cooked)?data.cooked:[];d.customRecipes=(Array.isArray(data.customRecipes)?data.customRecipes:[]).map((r,i)=>recipe(r,'import-'+i)).filter(Boolean);d.ingredients=mergeItems([],Array.isArray(data.ingredients)?data.ingredients:[]);return d}
+function normalize(data){let d=blank();if(!data||typeof data!=='object')return d;d.favorites=Array.isArray(data.favorites)?data.favorites.map(String):[];d.profileId=typeof data.profileId==='string'?data.profileId:'';d.notes=Array.isArray(data.notes)?data.notes.filter(n=>typeof n?.text==='string'):[];d.pantry=mergeItems([],Array.isArray(data.pantry)?data.pantry:[]);d.shopping=[...new Set((Array.isArray(data.shopping)?data.shopping:[]).map(x=>typeof x==='string'?x:x?.name).filter(Boolean))];d.plan=data.plan&&typeof data.plan==='object'&&!Array.isArray(data.plan)?data.plan:{};d.cooked=Array.isArray(data.cooked)?data.cooked:[];d.customRecipes=(Array.isArray(data.customRecipes)?data.customRecipes:[]).map((r,i)=>recipe(r,'import-'+i)).filter(Boolean);d.ingredients=mergeItems([],Array.isArray(data.ingredients)?data.ingredients:[]);return d}
 function match(r,pantry){let p=new Set(pantry.map(x=>norm(x.name)));let missing=r.ingredients.filter(i=>!p.has(norm(i)));return {...r,missing,coverage:1-missing.length/r.ingredients.length}}
 function rank(recipes,pantry){return recipes.map(r=>match(r,pantry)).sort((a,b)=>b.coverage-a.coverage||a.time-b.time)}
 function parseImport(raw,filename=''){let result={pantry:[],shopping:[],customRecipes:[],ingredients:[],plan:{},cooked:[]};if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&('pantry'in raw||'customRecipes'in raw)){return normalize(raw)}
 let arr=Array.isArray(raw)?raw:raw?.recipes||raw?.ingredients||[];if(!Array.isArray(arr))throw Error('Unsupported JSON structure');let kind=/recipe|cuisine/i.test(filename)||arr.some(x=>x&&Array.isArray(x.ingredients))?'recipes':/pantry/i.test(filename)?'pantry':'ingredients';
 if(kind==='recipes')result.customRecipes=arr.map((r,i)=>recipe(r,'import-'+norm(r?.name||r?.title||i))).filter(Boolean);
 else result[kind]=mergeItems([],arr);return normalize(result)}
-function merge(a,b){let d=normalize(a),v=normalize(b);d.profileId=v.profileId||d.profileId;d.notes=[...new Map([...d.notes,...v.notes].map(n=>[n.name+'|'+n.text,n])).values()];d.pantry=mergeItems(d.pantry,v.pantry);d.ingredients=mergeItems(d.ingredients,v.ingredients);d.shopping=[...new Set([...d.shopping,...v.shopping])];let m=new Map([...d.customRecipes,...v.customRecipes].map(r=>[norm(r.name),r]));d.customRecipes=[...m.values()];d.plan={...d.plan,...v.plan};d.cooked=[...new Map([...d.cooked,...v.cooked].map(c=>[JSON.stringify(c),c])).values()];return d}
+function merge(a,b){let d=normalize(a),v=normalize(b);d.profileId=v.profileId||d.profileId;d.favorites=[...new Set([...d.favorites,...v.favorites])];d.notes=[...new Map([...d.notes,...v.notes].map(n=>[n.name+'|'+n.text,n])).values()];d.pantry=mergeItems(d.pantry,v.pantry);d.ingredients=mergeItems(d.ingredients,v.ingredients);d.shopping=[...new Set([...d.shopping,...v.shopping])];let m=new Map([...d.customRecipes,...v.customRecipes].map(r=>[norm(r.name),r]));d.customRecipes=[...m.values()];d.plan={...d.plan,...v.plan};d.cooked=[...new Map([...d.cooked,...v.cooked].map(c=>[JSON.stringify(c),c])).values()];return d}
 // Three-way merge retains deletions made since the last successful sync.
 function reconcile(base,local,remote){
  let b=normalize(base),l=normalize(local),r=normalize(remote),out=normalize(l);
@@ -32,6 +32,7 @@ function reconcile(base,local,remote){
    if(value!==undefined)result.push(value);
   }return result;
  }
+ out.favorites=combine(b.favorites,l.favorites,r.favorites,x=>x);
  out.pantry=combine(b.pantry,l.pantry,r.pantry,x=>norm(x.name));
  out.ingredients=combine(b.ingredients,l.ingredients,r.ingredients,x=>norm(x.name));
  out.customRecipes=combine(b.customRecipes,l.customRecipes,r.customRecipes,x=>String(x.id));

@@ -3,3 +3,4 @@
 @media(max-width:650px){header,main{padding:12px}.brand-icon{width:36px;height:36px;border-radius:12px;font-size:25px}.header-actions button{font-size:12px;padding:8px}.hero{min-height:170px;border-radius:20px;padding:19px}.hero-copy{max-width:100%}.hero-art{opacity:.22;width:34%;right:-2%;bottom:0}.hero p{max-width:85%}.hero #stats{margin-top:10px}.stat{font-size:11px;padding:4px 8px}nav{margin:0 -12px;padding:10px 12px}.filters input:not([type=checkbox]){flex-basis:100%}.card{padding:16px}.grid{gap:10px}dialog{padding:16px}}
 @media(min-width:1000px){.hero-art{width:27%}.hero-copy{max-width:68%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.sync-indicator{font-size:12px;color:var(--muted);text-align:right;margin-bottom:5px}.sync-indicator:before{content:'●';color:#6b9b77;margin-right:6px}#install{background:var(--mint)}@media(max-width:650px){.sync-indicator{margin:0 2px 6px}.header-actions{gap:4px}}
