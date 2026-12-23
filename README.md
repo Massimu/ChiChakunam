@@ -28,3 +28,9 @@ Run `node tests.cjs` and `node ui-test.cjs`. Real GitHub authentication and devi
 The additional 140-entry bilingual ingredient bank supplies categories and labels alongside the Open Food Facts taxonomy. New ingredients receive suggested labels from known names or simple keyword rules. Unrecognized items remain unclassified and can be labeled manually in Pantry → Edit. Labels are editable and are not allergy or dietary certification.
 
 The app adds 29 original bilingual soup, cake and dessert guides with English and Persian methods. Use the category chips, ready and up-to-two-missing filters, or choose ingredients and optionally include your saved pantry. Matching compares normalized ingredient names, common preparation words and explicit alternatives. It does not check quantities, substitutions, allergies or food safety. Imported recipes retain their original attribution and may have English-only instructions.
+
+
+## Recipe editor and expanded collection
+An additional 75 original bilingual guides cover appetizers, main dishes, soups, desserts, cakes, salads, bread, dips, snacks and sandwiches. Category labels are searchable and may overlap. Some imported categories are inferred from titles or source tags and should be checked.
+
+In Recipes → Add your recipe, enter ingredients individually, optional amounts, cooking instructions, cuisine and any combination of food labels. Personal recipes can be edited or deleted from their detail view and follow the existing encrypted profile backup flow. Amounts are displayed separately from ingredient names for matching. Add a Persian title and method if desired.

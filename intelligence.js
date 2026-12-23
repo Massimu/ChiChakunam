@@ -167,13 +167,25 @@ function taxonomyLookup(key){
  }}
  return taxonomyIndex.get(key);
 }
+const classificationCache=new Map();
 function classify(name){
- let key=fold(name),x=index.get(key);if(x)return {...x,known:true};
- let tax=taxonomyLookup(key);if(tax)return {...tax};
- let tags=patterns.filter(([re])=>re.test(key)).map(([,tag])=>tag);
- return {en:String(name).trim(),fa:'',category:tags[0]||'Unclassified',tags:tags.length?tags:['Unclassified'],known:false};
+ let key=fold(name);if(classificationCache.has(key))return classificationCache.get(key);
+ let x=index.get(key),tax=x?null:taxonomyLookup(key),result;
+ if(x)result={...x,known:true};
+ else if(tax)result={...tax};
+ else {let tags=patterns.filter(([re])=>re.test(key)).map(([,tag])=>tag);
+  result={en:String(name).trim(),fa:'',category:tags[0]||'Unclassified',tags:tags.length?tags:['Unclassified'],known:false};}
+ classificationCache.set(key,result);return result;
 }
+const courseNames=['Appetizers','Main dishes','Side dishes','Soups','Desserts','Cakes','Salads','Bread','Stews','Breakfast','Pasta & noodles','Rice dishes','Sandwiches','Snacks','Sauces & dips','Drinks'];
 const courses=[
+ [/\b(appetizer|starter|mezze|meze|hummus|bruschetta|stuffed mushrooms|dolmeh)\b|پیش غذا|حمص|دلمه/,'Appetizers'],
+ [/\b(main dish|main dishes|dinner|entrée|entree)\b|غذای اصلی/,'Main dishes'],
+ [/\b(side|side dish|side dishes)\b|دورچین/,'Side dishes'],
+ [/\b(pilaf|polo|rice dish|rice dishes|rice bowl)\b|پلو|کته/,'Rice dishes'],
+ [/\b(sandwich|sandwiches|wrap)\b|ساندویچ/,'Sandwiches'],
+ [/\b(snack|snacks|energy bites)\b|میان وعده/,'Snacks'],
+ [/\b(sauce|dip|hummus|baba ghanoush|tahini dressing)\b|سس|دیپ/,'Sauces & dips'],
  [/\b(cake|cupcake|torte|cheesecake|loaf)\b|کیک|چیزکیک/,'Cakes'],
  [/\b(soup|ash|broth)\b|سوپ|آش/,'Soups'],
  [/\b(dessert|pudding|halva|ice cream|custard|panna cotta|sorbet|baklava|cookies|cookie|cake|brownie|tiramisu)\b|دسر|حلوا|بستنی|کیک|باقلوا/,'Desserts'],
@@ -187,8 +199,10 @@ const courses=[
 function foodTags(r){
  let title=fold([r.name,r.fa,r.type,...(r.tags||[])].join(' '));
  let categories=(r.ingredients||[]).map(i=>classify(i).category).filter(t=>Object.hasOwn(groups,t));
- return [...new Set([...(r.tags||[]),...courses.filter(([re])=>re.test(title)).map(([,t])=>t),...categories])];
+ let labels=[...(r.tags||[]),...courses.filter(([re])=>re.test(title)).map(([,t])=>t)];
+ if(labels.some(t=>['Stews','Pasta & noodles','Rice dishes'].includes(t))&&!labels.some(t=>['Desserts','Cakes','Side dishes','Appetizers'].includes(t)))labels.push('Main dishes');
+ return [...new Set([...labels,...categories])];
 }
 function matchName(s,normalizer){let raw=fold(s);let exact=index.get(raw);return normalizer(exact?exact.en:raw)}
-const api={bank,classify,foodTags,matchName,fold};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ChichaIntel=api;
+const api={bank,classify,foodTags,matchName,fold,courseNames};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ChichaIntel=api;
 })(globalThis);

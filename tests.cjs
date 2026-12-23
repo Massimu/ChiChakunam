@@ -37,3 +37,13 @@ console.log('Label and recipe tests passed');
 assert.equal(K.rank([{name:'Soup',ingredients:['chopped onion','milk or cream'],time:20}],[{name:'Onion'},{name:'Cream'}])[0].missing.length,0);
 assert.ok(intel.foodTags({name:'Cake',ingredients:['Milk','Egg'],tags:[]}).includes('Dairy'));
 assert.ok(K.item('زعفران').tags.includes('Herbs & spices'));
+
+const collection=require('./recipes-collection.js');
+assert.equal(collection.length,75);
+assert.equal(new Set(collection.map(r=>r.id)).size,75);
+assert.ok(collection.every(r=>r.name&&r.fa&&r.steps&&r.faSteps&&r.ingredients.length&&intel.courseNames.includes(r.type)));
+const privateRecipe=K.recipe({id:'mine',name:'Soup',ingredients:['Onion'],amounts:['1'],steps:'Cook',faSteps:'بپزید',tags:['Soups']});
+const restored=K.normalize({customRecipes:[privateRecipe]}).customRecipes[0];
+assert.deepEqual(restored.amounts,['1']);assert.equal(restored.faSteps,'بپزید');assert.deepEqual(restored.tags,['Soups']);
+assert.ok(intel.foodTags({name:'Lentil rice pilaf',ingredients:[]}).includes('Main dishes'));
+console.log('Collection and private recipe round-trip passed');
