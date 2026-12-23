@@ -1,55 +1,77 @@
 'use strict';
-const recipes=[
-['Chickpea tomato skillet','Vegetarian',25,['chickpeas','tomato','onion','garlic','olive oil'],'Sauté onion and garlic in oil. Add tomato and chickpeas. Simmer 15 minutes; season to taste.'],
-['Herb omelette','Breakfast',12,['egg','parsley','butter'],'Beat eggs with chopped parsley. Melt butter, add eggs and cook until set.'],
-['Persian saffron rice','Persian',40,['rice','saffron','butter','salt'],'Rinse rice. Bloom saffron in warm water. Cook rice according to package, then fluff with butter and saffron.'],
-['Lentil soup','Vegetarian',35,['lentils','carrot','onion','garlic','water'],'Sauté onion and garlic. Add carrot, rinsed lentils and water. Simmer until tender.'],
-['Pasta al pomodoro','Italian',25,['pasta','tomato','garlic','olive oil','basil'],'Boil pasta. Sauté garlic in oil, add tomato and simmer. Toss with pasta and basil.'],
-['Potato yogurt salad','Vegetarian',25,['potato','yogurt','cucumber','salt'],'Boil potatoes until tender. Cool, chop and mix with yogurt and cucumber.'],
-['Rice and beans','Quick',25,['rice','beans','onion','tomato'],'Cook rice. Sauté onion, add tomato and cooked beans, simmer and serve over rice.'],
-['Apple oats','Breakfast',10,['oats','apple','milk','cinnamon'],'Simmer oats in milk until soft. Add chopped apple and cinnamon.'],
-['Cucumber yogurt dip','Persian',10,['cucumber','yogurt','mint','salt'],'Chop cucumber and mix with yogurt, mint and salt. Chill before serving.'],
-['Roasted vegetables','Vegetarian',35,['potato','carrot','olive oil','onion'],'Chop vegetables, toss with oil and roast at 210°C until tender.'],
-['Tuna pasta','Quick',20,['tuna','pasta','lemon','olive oil'],'Boil pasta. Drain and mix with canned tuna, oil and lemon juice.'],
-['Lentil rice','Persian',40,['rice','lentils','onion','cinnamon'],'Cook lentils and rice separately. Brown onion, combine with lentils and rice, season with cinnamon.']
-].map(([name,type,time,ingredients,steps],id)=>({id,name,type,time,ingredients,steps}));
-const aliases={eggs:'egg',tomatoes:'tomato',potatoes:'potato',onions:'onion',lentil:'lentils',bean:'beans',chickpea:'chickpeas',yoghurt:'yogurt',garlics:'garlic',tomaten:'tomato',kartoffeln:'potato',zwiebel:'onion',reis:'rice',eier:'egg',milch:'milk'};
-const norm=s=>{let v=String(s||'').trim().toLowerCase();return aliases[v]||v};
-const blank=()=>({pantry:[],shopping:[],plan:{},cooked:[]});
-let data=blank();try{data={...data,...JSON.parse(localStorage.getItem('chicha-kitchen')||'{}')}}catch{}
-let tab='discover',query='',filter='All';
 const $=id=>document.getElementById(id);
-function save(){try{localStorage.setItem('chicha-kitchen',JSON.stringify(data))}catch{toast('Storage unavailable. Export a backup.')}}
-let toastTimer;function toast(s){$('toast').textContent=s;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',2300)}
+const key='chicha-kitchen';let data;try{data=Kitchen.normalize(JSON.parse(localStorage.getItem(key)))}catch{data=Kitchen.blank()}
+let tab='discover',query='',cuisine='All',ready=false,maxTime=120,toastTimer;
+const norm=Kitchen.norm;
 function el(tag,txt,cls){let n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n}
-function button(txt,fn,cls){let b=el('button',txt,cls);b.onclick=fn;return b}
+function btn(txt,fn,cls){let b=el('button',txt,cls);b.type='button';b.onclick=fn;return b}
+let connection=null,syncTimer=null,syncBusy=false,syncAgain=false,lastSynced=null;
+function save(){try{let old=localStorage.getItem(key);if(old)localStorage.setItem(key+'-previous',old);localStorage.setItem(key,JSON.stringify(data));scheduleSync()}catch{toast('Storage full. Export a backup now.')}}
+// Only sync after explicit connection. Never store credentials in browser storage.
+function scheduleSync(){if(!connection)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncKitchen(),5000)}
+async function syncKitchen(){
+ if(!connection||!navigator.onLine)return;
+ if(syncBusy){syncAgain=true;return}
+ const c=connection;syncBusy=true;
+ try{
+  const snapshot=JSON.stringify(data),remote=await KitchenSync.read(c.repo,c.token,c.pass);
+  if(connection===c&&snapshot===lastSynced&&remote.sha===c.sha)return;
+  if(connection!==c)return;
+  // Preserve remote records, and let current local values win for matching items.
+  if(remote.data){const merged=Kitchen.merge(remote.data,JSON.parse(snapshot));if(JSON.stringify(data)!==snapshot){syncAgain=true;return}data=merged;localStorage.setItem(key,JSON.stringify(data));render()}
+  const sent=JSON.stringify(data);
+  if(remote.data&&sent===JSON.stringify(remote.data)){lastSynced=sent;c.sha=remote.sha;return}
+  const result=await KitchenSync.write(c.repo,c.token,c.pass,data,remote.sha);
+  if(connection===c){lastSynced=sent;c.sha=result.content?.sha||null}
+  if(connection===c)toast('Private backup synced');
+ }catch(e){if(connection===c)toast('Sync paused: '+e.message)}
+ finally{syncBusy=false;if(syncAgain){syncAgain=false;scheduleSync()}}
+}
+addEventListener('online',()=>syncKitchen());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncKitchen()});
+setInterval(()=>syncKitchen(),300000);
+function toast(s){$('toast').textContent=s;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',2800)}
 function modal(title){let d=$('dialog');d.replaceChildren(el('h2',title));if(!$('modal').open)$('modal').showModal();return d}
 $('close').onclick=()=>$('modal').close();
-function pantrySet(){return new Set(data.pantry.map(p=>norm(p.name)))}
-function ranked(){let p=pantrySet();return recipes.map(r=>({...r,missing:r.ingredients.filter(i=>!p.has(norm(i)))})).sort((a,b)=>a.missing.length/a.ingredients.length-b.missing.length/b.ingredients.length||a.time-b.time)}
-function addShop(name){if(!data.shopping.some(x=>norm(x)===norm(name)))data.shopping.push(name);save()}
-function recipeDetail(r){let d=modal(r.name);d.append(el('p',r.type+' · '+r.time+' min','muted'));let p=pantrySet();for(let i of r.ingredients)d.append(el('div',(p.has(norm(i))?'✓ ':'○ ')+i,p.has(norm(i))?'pill':'pill warn'));d.append(el('h3','Method'),el('p',r.steps));let a=el('div',null,'actions');a.append(button('Add missing to shopping',()=>{r.ingredients.filter(i=>!p.has(norm(i))).forEach(addShop);toast('Shopping list updated')}),button('Plan meal',()=>{let date=prompt('Date (YYYY-MM-DD)',new Date().toLocaleDateString('sv-SE'));if(date&&/^\d{4}-\d{2}-\d{2}$/.test(date)){data.plan[date]=r.id;save();toast('Meal planned')}}),button('Mark cooked',()=>{data.cooked.push({id:r.id,at:Date.now()});save();toast('Cooking recorded');$('modal').close()}));d.append(a)}
-function recipeCard(r){let c=el('article',null,'card recipe');c.append(el('span',r.type,'pill'),el('h3',r.name),el('p',r.time+' min · '+(r.ingredients.length-r.missing.length)+'/'+r.ingredients.length+' ingredients','muted'));let bar=el('div',null,'bar'),i=el('i');i.style.width=((r.ingredients.length-r.missing.length)/r.ingredients.length*100)+'%';bar.append(i);c.append(bar,el('p',r.missing.length?'Missing: '+r.missing.join(', '):'Ready to cook',r.missing.length?'muted':'pill'),button('View recipe',()=>recipeDetail(r),'primary'));return c}
+const base=starterRecipes.map(r=>({...r,id:'starter-'+r.id}));
+function allRecipes(){let m=new Map([...base,...data.customRecipes].map(r=>[String(r.id),r]));return [...m.values()]}
+function ranked(){return Kitchen.rank(allRecipes(),data.pantry)}
+function addShop(s){if(!data.shopping.some(x=>norm(x)===norm(s)))data.shopping.push(s);save()}
+function recipeDetail(r){let d=modal(r.name);let p=new Set(data.pantry.map(i=>norm(i.name)));d.append(el('p',r.type+' · '+r.time+' min','muted'),el('h3','Ingredients'));for(let i of r.ingredients)d.append(el('span',(p.has(norm(i))?'✓ ':'○ ')+i,p.has(norm(i))?'pill':'pill warn'));d.append(el('h3','Method'),el('p',r.steps||'No instructions provided.'));let actions=el('div',null,'actions');
+ actions.append(btn('Add missing to shopping',()=>{r.ingredients.filter(i=>!p.has(norm(i))).forEach(addShop);toast('Shopping list updated')}),btn('Plan meal',()=>{let date=prompt('Date (YYYY-MM-DD)',new Date().toLocaleDateString('sv-SE'));if(date&&/^\d{4}-\d{2}-\d{2}$/.test(date)){data.plan[date]=r.id;save();toast('Meal planned')}}),btn('Mark cooked',()=>{data.cooked.push({id:r.id,at:Date.now(),name:r.name});save();$('modal').close();toast('Cooking recorded')}));d.append(actions)}
+function recipeCard(r){let c=el('article',null,'card recipe');c.append(el('span',r.type,'pill'),el('h3',r.name),el('p',r.time+' min · '+Math.round(r.coverage*100)+'% available','muted'));let bar=el('div',null,'bar'),i=el('i');i.style.width=r.coverage*100+'%';bar.append(i);c.append(bar,el('p',r.missing.length?'Missing: '+r.missing.join(', '):'Ready to cook',r.missing.length?'muted':'pill'),btn('View recipe',()=>recipeDetail(r),'primary'));return c}
+function go(t){tab=t;query='';cuisine='All';ready=false;maxTime=120;render()}
 function render(){
- $('stats').replaceChildren(...[[data.pantry.length,'pantry items'],[ranked().filter(r=>!r.missing.length).length,'ready meals'],[data.shopping.length,'shopping items']].map(([n,t])=>el('span',n+' '+t,'stat')));
- document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
- let v=$('view');v.replaceChildren();
+ let list=ranked();$('stats').replaceChildren(...[[data.pantry.length,'pantry items'],[list.filter(r=>!r.missing.length).length,'ready meals'],[data.shopping.length,'shopping items']].map(([n,t])=>el('span',n+' '+t,'stat')));
+ document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));let v=$('view');v.replaceChildren();
  if(tab==='discover'||tab==='recipes'){
- v.append(el('h2',tab==='discover'?'Best matches for your pantry':'Recipe collection'));
- let f=el('div',null,'filters'),s=el('input');s.placeholder='Search recipes or ingredients';s.value=query;s.setAttribute('aria-label','Search recipes');let sel=el('select');sel.setAttribute('aria-label','Cuisine filter');for(let x of ['All',...new Set(recipes.map(r=>r.type)),'Ready to cook']){let o=el('option',x);sel.append(o)}sel.value=filter;f.append(s,sel);v.append(f);let grid=el('div',null,'grid');v.append(grid);
- function draw(){let list=ranked().filter(r=>(filter==='All'||filter===r.type||filter==='Ready to cook'&&!r.missing.length)&&[r.name,...r.ingredients].join(' ').toLowerCase().includes(query.toLowerCase()));grid.replaceChildren(...list.map(recipeCard));if(!list.length)grid.append(el('p','No matching recipes. Try another filter.','empty'))}s.oninput=()=>{query=s.value;draw()};sel.onchange=()=>{filter=sel.value;draw()};draw();
+ v.append(el('h2',tab==='discover'?'Best matches for your pantry':'Recipe collection'));if(tab==='recipes')v.append(btn('Add your recipe',()=>{
+ let d=modal('New recipe'),name=field(d,'Recipe name'),type=field(d,'Cuisine'),time=field(d,'Minutes','number'),ings=field(d,'Ingredients separated by commas'),method=el('textarea');d.append(el('label','Method'),method);
+ d.append(btn('Save recipe',()=>{let ingredients=ings.value.split(',').map(x=>x.trim()).filter(Boolean);if(!name.value.trim()||!ingredients.length){toast('Add a name and ingredients');return}data.customRecipes.push({id:'custom-'+crypto.randomUUID(),name:name.value.trim(),type:type.value||'Other',time:Math.max(1,Number(time.value)||30),ingredients,steps:method.value});save();$('modal').close();render();toast('Recipe saved')},'primary'));
+ }));let f=el('div',null,'filters'),s=el('input');s.placeholder='Search dishes or ingredients';s.value=query;s.setAttribute('aria-label','Search recipes');let sel=el('select');sel.setAttribute('aria-label','Cuisine');for(let x of ['All',...new Set(list.map(r=>r.type))]){let o=el('option',x);sel.append(o)}sel.value=cuisine;let time=el('select');time.setAttribute('aria-label','Maximum cooking time');for(let n of [15,30,45,60,120]){let o=el('option',n===120?'Any time':'≤ '+n+' min');o.value=n;time.append(o)}time.value=maxTime;let label=el('label',null,'pill'),check=el('input');check.type='checkbox';check.checked=ready;label.append(check,document.createTextNode(' Ready only'));f.append(s,sel,time,label);v.append(f);let grid=el('div',null,'grid');v.append(grid);
+ function draw(){let found=list.filter(r=>(cuisine==='All'||r.type===cuisine)&&(!ready||!r.missing.length)&&r.time<=maxTime&&[r.name,...r.ingredients].join(' ').toLowerCase().includes(query.toLowerCase()));grid.replaceChildren(...found.map(recipeCard));if(!found.length)grid.append(el('p','No matches. Adjust the filters.','empty'))}
+ s.oninput=()=>{query=s.value;draw()};sel.onchange=()=>{cuisine=sel.value;draw()};time.onchange=()=>{maxTime=Number(time.value);draw()};check.onchange=()=>{ready=check.checked;draw()};draw();
  }else if(tab==='pantry'){
- v.append(el('h2','Your pantry'));let f=el('form',null,'filters'),n=el('input'),q=el('input');n.placeholder='Ingredient name';n.required=true;q.placeholder='Quantity (optional)';let b=el('button','Add ingredient','primary');f.append(n,q,b);f.onsubmit=e=>{e.preventDefault();let name=n.value.trim();if(!name)return;let old=data.pantry.find(p=>norm(p.name)===norm(name));if(old)old.qty=q.value||old.qty;else data.pantry.push({name,qty:q.value});save();render()};v.append(f);
- for(let [idx,p] of data.pantry.entries()){let c=el('div',null,'card line item');c.append(el('strong',p.name+(p.qty?' · '+p.qty:'')),button('Remove',()=>{data.pantry.splice(idx,1);save();render()}));v.append(c)}if(!data.pantry.length)v.append(el('p','Add ingredients to start matching meals.','empty'));v.append(button('Find meals',()=>go('discover'),'primary'));
+ v.append(el('h2','Your pantry'));let f=el('form',null,'filters'),n=el('input'),q=el('input'),exp=el('input');n.placeholder='Ingredient';n.required=true;q.placeholder='Quantity';exp.type='date';exp.setAttribute('aria-label','Expiry date');let b=el('button','Add ingredient','primary');f.append(n,q,exp,b);f.onsubmit=e=>{e.preventDefault();let x=Kitchen.item({name:n.value,qty:q.value,expiry:exp.value});if(!x.name)return;let old=data.pantry.find(p=>norm(p.name)===norm(x.name));if(old)Object.assign(old,x);else data.pantry.push(x);save();render()};v.append(f);
+ data.pantry.forEach((p,i)=>{let c=el('div',null,'card line item');c.append(el('strong',p.name+(p.qty?' · '+p.qty:'')),el('span',p.expiry?'Use by '+p.expiry:'','muted'),btn('Edit',()=>{let d=modal('Edit ingredient'),a=el('input'),q=el('input'),e=el('input');a.value=p.name;q.value=p.qty;e.type='date';e.value=p.expiry;d.append(a,q,e,btn('Save',()=>{if(!a.value.trim())return;Object.assign(p,{name:a.value.trim(),qty:q.value,expiry:e.value});save();$('modal').close();render()}))}),btn('Remove',()=>{data.pantry.splice(i,1);save();render()}));v.append(c)});
+ if(!data.pantry.length)v.append(el('p','Add ingredients or import your pantry JSON in Backup & sync.','empty'));v.append(btn('Find meals',()=>go('discover'),'primary'));
  }else if(tab==='shop'){
  v.append(el('h2','Shopping list'));let f=el('form',null,'filters'),n=el('input');n.placeholder='Add shopping item';n.required=true;f.append(n,el('button','Add'));f.onsubmit=e=>{e.preventDefault();if(n.value.trim())addShop(n.value.trim());render()};v.append(f);
- data.shopping.forEach((s,i)=>{let c=el('div',null,'card line item');c.append(el('span',s),button('Move to pantry',()=>{if(!pantrySet().has(norm(s)))data.pantry.push({name:s,qty:''});data.shopping.splice(i,1);save();render()}),button('Remove',()=>{data.shopping.splice(i,1);save();render()}));v.append(c)});
- }else{
- v.append(el('h2','Meal plan'));for(let [date,id] of Object.entries(data.plan).sort()){let r=recipes.find(r=>r.id===id);if(!r)continue;let c=el('div',null,'card line item');c.append(el('strong',date+' · '+r.name),button('View',()=>recipeDetail(r)),button('Remove',()=>{delete data.plan[date];save();render()}));v.append(c)}v.append(el('p','Choose Plan meal on any recipe to add it here.','muted'),button('Explore recipes',()=>go('recipes')));
- }
+ data.shopping.forEach((s,i)=>{let c=el('div',null,'card line item');c.append(el('span',s),btn('Move to pantry',()=>{if(!data.pantry.some(p=>norm(p.name)===norm(s)))data.pantry.push(Kitchen.item(s));data.shopping.splice(i,1);save();render()}),btn('Remove',()=>{data.shopping.splice(i,1);save();render()}));v.append(c)});
+ }else if(tab==='plan'){
+ v.append(el('h2','Meal plan'));for(let [date,id] of Object.entries(data.plan).sort()){let r=allRecipes().find(x=>String(x.id)===String(id));if(!r)continue;let c=el('div',null,'card line item');c.append(el('strong',date+' · '+r.name),btn('View',()=>recipeDetail(r)),btn('Remove',()=>{delete data.plan[date];save();render()}));v.append(c)}v.append(el('p','Open a recipe and choose Plan meal.','muted'),btn('Explore recipes',()=>go('recipes')));
+ }else{v.append(el('h2','Cooking history'));for(let c of [...data.cooked].reverse())v.append(el('p',(c.name||'Meal')+' · '+new Date(c.at).toLocaleDateString(),'card'));if(!data.cooked.length)v.append(el('p','Meals you mark cooked appear here.','empty'))}
 }
-function go(t){tab=t;query='';filter='All';render()}
 $('nav').onclick=e=>{if(e.target.dataset.tab)go(e.target.dataset.tab)};
-$('backup').onclick=()=>{let d=modal('Backup & import');d.append(el('p','Your kitchen data is stored in this browser. Export a backup to move it to another device.'));d.append(button('Export kitchen JSON',()=>{let a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='chichakunam-backup.json';a.click();URL.revokeObjectURL(a.href)}));let l=el('label','Import pantry or kitchen JSON'),f=el('input');f.type='file';f.accept='.json,application/json';l.append(f);d.append(l);f.onchange=async()=>{try{let x=JSON.parse(await f.files[0].text());let arr=Array.isArray(x)?x:x.pantry;if(!Array.isArray(arr))throw Error('Expected pantry array');let items=arr.map(p=>typeof p==='string'?{name:p,qty:''}:{name:String(p.name||p.ingredient||p.title||''),qty:String(p.qty||p.quantity||'')}).filter(p=>p.name.trim());if(!items.length)throw Error('No recognizable items');if(!confirm('Merge '+items.length+' items into pantry?'))return;for(let p of items)if(!pantrySet().has(norm(p.name)))data.pantry.push(p);save();render();$('modal').close();toast('Pantry imported')}catch(e){toast(e.message)}}};
-render();
-if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+function download(name,obj){let a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function field(d,label,type='text'){let l=el('label',label),i=el('input');i.type=type;l.append(i);d.append(l);return i}
+$('backup').onclick=()=>{let d=modal('Backup & sync');d.append(el('p','Kitchen data is stored on this device. Export regularly to keep an independent copy.'));d.append(btn('Export full kitchen backup',()=>download('chichakunam-backup.json',data),'primary'));
+ let l=el('label','Import JSON files'),f=el('input');f.type='file';f.accept='.json,application/json';f.multiple=true;l.append(f);d.append(l);
+ f.onchange=async()=>{try{let incoming=Kitchen.blank(),count=0;for(let file of f.files){let raw=JSON.parse(await file.text());let parsed=Kitchen.parseImport(raw,file.name);count+=parsed.pantry.length+parsed.customRecipes.length+parsed.ingredients.length+parsed.shopping.length;incoming=Kitchen.merge(incoming,parsed)}if(!count&&!incoming.cooked.length&&!Object.keys(incoming.plan).length)throw Error('No recognized records. Check JSON format.');if(!confirm('Merge '+count+' records into your current kitchen?'))return;data=Kitchen.merge(data,incoming);save();render();$('modal').close();toast('Import complete')}catch(e){toast(e.message)}};
+ d.append(btn('Restore previous local snapshot',()=>{try{let prev=JSON.parse(localStorage.getItem(key+'-previous'));if(!prev)throw Error('No previous snapshot');if(confirm('Replace current kitchen with the previous snapshot?')){data=Kitchen.normalize(prev);save();render();$('modal').close();toast('Restored')}}catch(e){toast(e.message)}}));
+ d.append(el('h3','Private GitHub backup'),el('p','Use a private repository and a fine-grained token limited to its Contents read/write permission. Token and passphrase stay in memory for this operation.'));let r=field(d,'Private repository (owner/name)'),t=field(d,'GitHub token','password'),p=field(d,'Backup passphrase (10+ characters)','password');t.autocomplete='off';p.autocomplete='off';
+ let state=el('p',connection?'Connected to '+connection.repo+' for this session.':'Sync is disconnected.');d.append(state);
+ d.append(btn('Connect automatic sync',async()=>{try{let c={repo:r.value.trim(),token:t.value.trim(),pass:p.value};if(!c.token||!c.repo||c.pass.length<10)throw Error('Enter repository, token and a 10+ character passphrase.');let remote=await KitchenSync.read(c.repo,c.token,c.pass);if(remote.data){if(!confirm('Merge the private backup with this device? Matching local entries take priority.'))return;data=Kitchen.merge(remote.data,data);save();render()}connection=c;lastSynced=null;t.value=p.value='';state.textContent='Connected for this session. Syncing…';await syncKitchen();state.textContent='Connected to '+c.repo+' for this session.'}catch(e){state.textContent=e.message}}),btn('Disconnect sync',()=>{connection=null;clearTimeout(syncTimer);state.textContent='Disconnected.'}));
+ d.append(btn('Upload encrypted backup',async()=>{try{let remote=await KitchenSync.read(r.value,t.value,p.value);if(remote.data&&!confirm('Replace the current GitHub backup with this device’s data? Git history retains the earlier copy.'))return;await KitchenSync.write(r.value,t.value,p.value,data,remote.sha);toast('Encrypted backup uploaded')}catch(e){toast(e.message)}}),btn('Restore from GitHub',async()=>{try{let remote=await KitchenSync.read(r.value,t.value,p.value);if(!remote.data)throw Error('No backup found');if(confirm('Merge the GitHub backup into this device?')){data=Kitchen.merge(data,remote.data);save();render();$('modal').close();toast('Backup merged')}}catch(e){toast(e.message)}}));
+}
+render();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

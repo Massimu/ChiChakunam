@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict');
+const K=require('./kitchen.js');
+const p=K.parseImport(['eggs','tomatoes'],'pantry.json');
+assert.equal(p.pantry.length,2);
+const r=K.parseImport([{name:'Omelette',ingredients:['egg','tomato'],steps:['Cook']}],'recipes.json');
+assert.equal(r.customRecipes.length,1);
+assert.equal(K.rank(r.customRecipes,p.pantry)[0].coverage,1);
+const merged=K.merge(p,{pantry:[{name:'egg',qty:'4'}],shopping:['milk']});
+assert.equal(merged.pantry.length,2);
+assert.equal(merged.pantry.find(x=>x.name==='egg').qty,'4');
+assert.equal(merged.shopping[0],'milk');
+assert.equal(K.norm('Kartoffeln'),'potato');
+assert.equal(K.normalize(JSON.parse(JSON.stringify(merged))).version,2);
+console.log('Kitchen tests passed');
