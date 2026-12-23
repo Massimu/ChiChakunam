@@ -5,7 +5,7 @@ class Element{
 }
 const ids=new Map(),storage=new Map(),doc={getElementById(id){if(!ids.has(id))ids.set(id,new Element(id));return ids.get(id)},createElement:t=>new Element(t),createTextNode:t=>t,querySelectorAll:()=>[],addEventListener(){}};
 const ctx=vm.createContext({document:doc,localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},navigator:{onLine:true},fetch:async()=>({ok:true,json:async()=>[]}),addEventListener(){},setInterval(){},setTimeout(){},clearTimeout(){},console,crypto:require('node:crypto').webcrypto,TextEncoder,TextDecoder,atob,btoa});
-for(let file of ['taxonomy.js','profiles.js','catalog.js','starter-data.js','kitchen.js','sync.js','app.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx,{filename:file});
+for(let file of ['taxonomy.js','intelligence.js','recipes-extra.js','profiles.js','catalog.js','starter-data.js','kitchen.js','sync.js','app.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx,{filename:file});
 assert.ok(ids.get('view').children.length);
 for(let tab of ['pantry','discover','recipes','shop','plan','history'])vm.runInContext('go('+JSON.stringify(tab)+')',ctx);
 console.log('All main views rendered');

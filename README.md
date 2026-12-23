@@ -22,3 +22,9 @@ The app includes 87 curated bilingual food guides and 81 curated bilingual ingre
 
 ## Checks
 Run `node tests.cjs` and `node ui-test.cjs`. Real GitHub authentication and device installation require a live account and browser. 
+
+
+## Ingredient intelligence and collections
+The additional 140-entry bilingual ingredient bank supplies categories and labels alongside the Open Food Facts taxonomy. New ingredients receive suggested labels from known names or simple keyword rules. Unrecognized items remain unclassified and can be labeled manually in Pantry → Edit. Labels are editable and are not allergy or dietary certification.
+
+The app adds 29 original bilingual soup, cake and dessert guides with English and Persian methods. Use the category chips, ready and up-to-two-missing filters, or choose ingredients and optionally include your saved pantry. Matching compares normalized ingredient names, common preparation words and explicit alternatives. It does not check quantities, substitutions, allergies or food safety. Imported recipes retain their original attribution and may have English-only instructions.

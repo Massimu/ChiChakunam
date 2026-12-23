@@ -3,19 +3,39 @@
 const aliases={eggs:'egg',eier:'egg',ei:'egg',tomatoes:'tomato',tomaten:'tomato',potatoes:'potato',kartoffeln:'potato',kartoffel:'potato',onions:'onion',zwiebel:'onion',zwiebeln:'onion',reis:'rice',milch:'milk',garlics:'garlic',knoblauch:'garlic',lentil:'lentils',linsen:'lentils',chickpea:'chickpeas',kichererbsen:'chickpeas',bean:'beans',bohnen:'beans',yoghurt:'yogurt',joghurt:'yogurt',butter:'butter',parsley:'parsley',petersilie:'parsley',kurkuma:'turmeric',safran:'saffron',gurke:'cucumber',apfel:'apple',haferflocken:'oats',روغن:'oil','برنج':'rice','پیاز':'onion','گوجه فرنگی':'tomato','تخم مرغ':'egg','عدس':'lentils','سیب زمینی':'potato'};
 function fold(s){return String(s||'').normalize('NFKC').toLowerCase().replace(/ي|ى/g,'ی').replace(/ك/g,'ک').replace(/[\u200c\u200d\u200e\u200f\u064b-\u065f]/g,' ').replace(/\s+/g,' ').trim()}
 const canonical=new Map(),memo=new Map();let taxonomyReady=false;
-function norm(s){let x=fold(s);if(memo.has(x))return memo.get(x);
+function norm(s){let x=fold(s);if(root.ChichaIntel){let c=root.ChichaIntel.classify(s);if(c.known)x=fold(c.en)}if(memo.has(x))return memo.get(x);
  if(!taxonomyReady){if(root.ChichaCatalog)for(let i of root.ChichaCatalog.ingredients)for(let v of [i.id,i.en,i.fa])canonical.set(fold(v),fold(i.en));
  if(root.ChichaTaxonomy)for(let [en,fa,de,alt] of root.ChichaTaxonomy)for(let v of [en,...fa,...alt])if(!canonical.has(fold(v)))canonical.set(fold(v),fold(en));
  taxonomyReady=true;}
  let value=canonical.get(x)||x;value=aliases[value]||value;memo.set(x,value);return value}
 function search(s,q){let words=fold(q).split(' ').filter(Boolean);let text=fold(s);return words.every(w=>text.includes(w))}
 const blank=()=>({version:2,profileId:'',favorites:[],notes:[],pantry:[],shopping:[],plan:{},cooked:[],customRecipes:[],ingredients:[]});
-function item(x){if(typeof x==='string')return {name:x.trim(),qty:'',category:'Other',expiry:''};if(!x||typeof x!=='object')return null;return {name:String(x.name||x.ingredient||x.title||'').trim(),qty:String(x.qty??x.quantity??''),category:String(x.category||'Other'),expiry:String(x.expiry||'')}}
+function item(x){
+ if(typeof x==='string')x={name:x};if(!x||typeof x!=='object')return null;
+ let name=String(x.name||x.ingredient||x.title||'').trim();
+ let info=root.ChichaIntel?.classify(name),category=String(x.category||'');
+ if(!category||category==='Other'||category==='Unclassified')category=info?.category||category||'Unclassified';
+ let tags=[...new Set([...(Array.isArray(x.tags)?x.tags.map(String):[]),...(info?.tags||[])])];
+ return {name,qty:String(x.qty??x.quantity??''),category,expiry:String(x.expiry||''),tags};
+}
 function recipe(x,id){if(!x||typeof x!=='object')return null;let name=String(x.name||x.title||'').trim();let raw=x.ingredients;if(!name||!Array.isArray(raw))return null;let ingredients=raw.map(i=>typeof i==='string'?i:String(i?.name||i?.ingredient||'')).filter(Boolean);if(!ingredients.length)return null;return {id:String(x.id??id),name,type:String(x.type||x.cuisine||'Other'),time:Number(x.time||x.minutes)||30,ingredients,steps:Array.isArray(x.steps)?x.steps.join('\n'):String(x.steps||x.instructions||''),fa:x.fa||'',tags:Array.isArray(x.tags)?x.tags:[],source:x.source||null}}
 function mergeItems(a,b){let m=new Map();for(let x of [...a,...b]){let v=item(x);if(v?.name)m.set(norm(v.name),v)}return [...m.values()]}
 function normalize(data){let d=blank();if(!data||typeof data!=='object')return d;d.favorites=Array.isArray(data.favorites)?data.favorites.map(String):[];d.profileId=typeof data.profileId==='string'?data.profileId:'';d.notes=Array.isArray(data.notes)?data.notes.filter(n=>typeof n?.text==='string'):[];d.pantry=mergeItems([],Array.isArray(data.pantry)?data.pantry:[]);d.shopping=[...new Set((Array.isArray(data.shopping)?data.shopping:[]).map(x=>typeof x==='string'?x:x?.name).filter(Boolean))];d.plan=data.plan&&typeof data.plan==='object'&&!Array.isArray(data.plan)?data.plan:{};d.cooked=Array.isArray(data.cooked)?data.cooked:[];d.customRecipes=(Array.isArray(data.customRecipes)?data.customRecipes:[]).map((r,i)=>recipe(r,'import-'+i)).filter(Boolean);d.ingredients=mergeItems([],Array.isArray(data.ingredients)?data.ingredients:[]);return d}
-function match(r,pantry){let p=new Set(pantry.map(x=>norm(x.name)));let missing=r.ingredients.filter(i=>!p.has(norm(i)));return {...r,missing,coverage:1-missing.length/r.ingredients.length}}
-function rank(recipes,pantry){return recipes.map(r=>match(r,pantry)).sort((a,b)=>b.coverage-a.coverage||a.time-b.time)}
+// Match explicit alternatives and preparation words without treating different foods as equivalent.
+function ingredientKeys(s){
+ return String(s).split(/\s+or\s+|\s+یا\s+/i).map(part=>{
+  let cleaned=part.trim().replace(/^((finely|roughly|freshly)\s+)?(chopped|diced|sliced|grated|crushed|peeled|rinsed|drained)\s+/i,'');
+  return norm(cleaned);
+ }).filter(Boolean);
+}
+function match(r,pantry){
+ let p=new Set(pantry.map(x=>norm(x.name)));
+ let unique=[...new Map(r.ingredients.map(i=>[norm(i),i])).values()];
+ let missing=unique.filter(i=>!ingredientKeys(i).some(k=>p.has(k)));
+ let matched=unique.length-missing.length;
+ return {...r,missing,matched,coverage:unique.length?matched/unique.length:0}
+}
+function rank(recipes,pantry){return recipes.map(r=>match(r,pantry)).sort((a,b)=>b.coverage-a.coverage||a.missing.length-b.missing.length||b.matched-a.matched||(a.time||30)-(b.time||30))}
 function parseImport(raw,filename=''){let result={pantry:[],shopping:[],customRecipes:[],ingredients:[],plan:{},cooked:[]};if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&('pantry'in raw||'customRecipes'in raw)){return normalize(raw)}
 let arr=Array.isArray(raw)?raw:raw?.recipes||raw?.ingredients||[];if(!Array.isArray(arr))throw Error('Unsupported JSON structure');let kind=/recipe|cuisine/i.test(filename)||arr.some(x=>x&&Array.isArray(x.ingredients))?'recipes':/pantry/i.test(filename)?'pantry':'ingredients';
 if(kind==='recipes')result.customRecipes=arr.map((r,i)=>recipe(r,'import-'+norm(r?.name||r?.title||i))).filter(Boolean);
@@ -44,5 +64,5 @@ function reconcile(base,local,remote){
  // Plan entries are pairs, so convert the merged pairs to an object.
  out.profileId=r.profileId||l.profileId;return out;
 }
-const api={reconcile,fold,search,norm,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
+const api={reconcile,fold,search,norm,ingredientKeys,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
 })(globalThis);
