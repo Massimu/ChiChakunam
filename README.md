@@ -44,3 +44,7 @@ In Recipes → Add your recipe, enter ingredients individually, optional amounts
 Choose Cook this dish, then Finish cooking · review pantry. For each matching saved item, leave it unchanged, mark it unused or finished, or enter the remaining quantity. Changes and cooking history are saved only after confirmation and follow the existing private sync flow. Expired and temporary selection items are not changed. If another device changed an item during review, reopen the review before editing that item.
 
 Background catalog and sync updates defer full view refreshes while a form has an unfinished draft or a dialog is open. Drafts remain in the current page until submitted or the user navigates away. Recommendation sorting supports best match, fewest missing, use soon (within three days of recorded expiry), and variety based on the last seven days of cooking history. These are name-based suggestions and do not verify food safety or quantities.
+
+
+## Stable editing
+Background sync and catalog downloads never rebuild the current view. Use Show latest data or navigate to another section to see updates. Form drafts are retained in memory across view changes and are cleared when the profile is locked. Recipe search shows suggestions while typing and updates the result grid on Search or Enter. App updates prompt for a reload. Drafts are not persisted across browser restarts.

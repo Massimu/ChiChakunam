@@ -4,3 +4,17 @@
 @media(min-width:1000px){.hero-art{width:27%}.hero-copy{max-width:68%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .sync-indicator{font-size:12px;color:var(--muted);text-align:right;margin-bottom:5px}.sync-indicator:before{content:'●';color:#6b9b77;margin-right:6px}#install{background:var(--mint)}@media(max-width:650px){.sync-indicator{margin:0 2px 6px}.header-actions{gap:4px}}
+
+/* Keep the status area the same size while syncing. */
+.status-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:32px}
+.status-bar .sync-indicator{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+#view-update{font-size:12px;line-height:1.2;padding:5px 9px;white-space:nowrap;flex:none}
+input,textarea,select{scroll-margin-block:24px}
+@media(max-width:650px){input,textarea,select{font-size:16px}}
+
+.suggestions{max-height:150px;overflow:auto;overflow-anchor:none;align-content:flex-start}
+.grid{overflow-anchor:none}
+dialog{position:fixed;inset:12px 0 auto;margin:0 auto;max-height:calc(100dvh - 24px);overscroll-behavior:contain}
+
+html,body{overflow-anchor:none}
+@media(min-width:651px){dialog{inset:0;margin:auto;max-height:90dvh}}
