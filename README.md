@@ -1,24 +1,21 @@
 # ChiChakunam Kitchen
 
-A responsive, installable GitHub Pages kitchen companion. The public application contains an original bilingual discovery catalog and starter recipes. Personal kitchen data stays in browser storage until you explicitly connect a private repository.
+Responsive GitHub Pages kitchen companion with a public, offline-capable discovery catalog and private per-profile kitchen backups.
 
-## Use
-Open Discover, choose ingredients in English or Persian, then select Find meals with selection. Use my pantry instead to match your saved inventory. Search dishes and ingredients in either language, select suggestions, filter by cuisine, and open linked recipe details. Pantry supports quantity and expiry, shopping lists, meal plans, cooking history and custom recipes.
+## Getting started
+Enable Settings → Pages → Deploy from a branch → main / root. Open the site online once to cache the application and recipe collection. Browser storage may be evicted, so keep a separate backup.
 
-The catalog contains 87 bilingual ingredient guides. Its ingredient lists are indicative, and most catalog entries have no preparation method. Save a private recipe with your own method, or import your recipe JSON. Availability is based on ingredient names and does not check quantities or food safety. Verify storage and expiry separately. Catalog cooking times are placeholders.
+Create a private GitHub repository initialized with a README and a fine-grained token restricted to it with Contents read/write permission. In Profile, create a username and six-digit PIN, then enter the private repository and token. Save the generated 64-character profile ID in a password manager. On another device choose Sign in / restore, enter the same username, PIN, repository, a valid token and the shared ID. The ID is a secret recovery credential. Anyone with the ID, PIN and repository access can read the profile. Never post it publicly. Tokens are held in memory and must be entered after reload. A lost ID cannot be recovered from the PIN alone.
 
-## Private profile and synchronization
-1. Create a private GitHub repository initialized with a README. Each learner should have their own repository.
-2. Create a fine-grained GitHub token restricted to that repository with Contents read/write permission.
-3. In Backup & sync enter the repository, token and a unique backup passphrase of at least 10 characters. Connect automatic sync.
-4. On another device enter the same repository and passphrase and a valid token. The optional profile ID checks the intended profile. The encrypted backup supplies the profile ID. Confirm merging local entries when prompted.
+Profiles are encrypted using AES-GCM and PBKDF2-SHA-256 (600,000 iterations), with the random ID and PIN as key material. The ID is not stored unencrypted by the profile module. The private repository stores encrypted files under a hash of the ID. Local encrypted snapshots and GitHub history provide recovery copies. Sync runs while connected, after edits and periodically. Independent changes merge against the last synced snapshot. Concurrent edits to the same entry favor the local device; concurrent GitHub writes can require retry. An encrypted local snapshot can be restored in Backup & import. Plain JSON exports contain private data. Existing unencrypted local data remains until removed by the user. On profile creation you can import it. Older passphrase-based GitHub backups can be merged through Backup & import.
 
-One profile is stored per private repository at chichakunam/kitchen.enc.json. Credentials remain in memory and must be entered again after a reload. Sync runs while the app is open and connected, after edits and periodically. GitHub SHA checks protect concurrent writes. Within a connected session, three-way reconciliation preserves deletions and merges independent changes. Simultaneous edits to the same entry favor the local device. Reconnect after errors. Git history retains previous encrypted versions. Keep a safe independent export and your passphrase.
+## Discovery
+The app includes 88 curated bilingual food guides and 81 curated bilingual ingredients, plus 1,561 English recipe records from the Open Recipe Corpus and 5,010 Open Food Facts taxonomy terms. Persian and German coverage varies. Search and select ingredients, match against the saved pantry or a temporary selection, filter recipes, and inspect linked ingredients and methods. User recipes, notes, pantry, plans, shopping and history are private profile data. The taxonomy includes additives and processing terms as well as foods; it is a search reference, not a recommendation to consume every term. Curated guides have indicative ingredients and placeholder times, and may lack methods. Check quantities and food safety independently.
 
-## Import and backups
-Export full kitchen JSON from Backup & sync. Import compatible pantry, ingredient, recipe or full backup JSON files. Markdown and text files are kept as private notes and can be used to create recipes manually. Your uploaded recipe notes have not been published verbatim. Export or import them on your device if you want to retain the complete original methods. Local storage and plain JSON exports are not encrypted. GitHub backups use AES-GCM with a PBKDF2-derived key.
+## Attribution
+- Food taxonomy adapted from [Open Food Facts](https://github.com/openfoodfacts/openfoodfacts-server/blob/main/taxonomies/food/ingredients.txt), [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Extracted names, translations, synonyms and parents; descriptions omitted.
+- Recipe records adapted from [Open Recipe Corpus](https://github.com/Rippy1911/open-recipe-corpus), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). English is machine-translated from Polish. Each record links to its original source and attribution. Structured fields were selected and reformatted. See [source policy](https://github.com/Rippy1911/open-recipe-corpus/blob/main/SOURCES.md). Recipe data in data/ is distributed under CC BY-SA 4.0.
+- Curated guides are indicative original metadata. Private user content is never added to the public catalog automatically.
 
-## Deployment and checks
-In Settings → Pages select Deploy from a branch, main, / (root). Open the site online once to cache the app. Install via the browser's Add to Home Screen option. Browser storage can be evicted.
-
-Run `node tests.cjs` and `node ui-test.cjs` for offline checks. The Google Drive folder is not automatically connected. Its source databases require export and schema verification before complete migration.
+## Checks
+Run `node tests.cjs` and `node ui-test.cjs`. Real GitHub authentication and device installation require a live account and browser. 
