@@ -1,6 +1,7 @@
 // Cache one complete app shell together. API requests are never cached.
-const CACHE='chicha-shell-15';
+const CACHE='chicha-shell-16';
 const FILES=['./','./index.html','./style.css','./app.js','./recipes-bakery.js','./community-recipes.json','./recipes-home.js','./recipes-collection.js','./recipes-extra.js','./intelligence.js','./taxonomy.js','./profiles.js','./recipe-intake.js','./device.js','./catalog.js','./starter-data.js','./kitchen.js','./sync.js','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png'];
+FILES.push('./art/bowl.svg','./art/soup.svg','./art/bake.svg','./art/plate.svg');
 FILES.push(...Array.from({length:16},(_,i)=>'./data/recipes-'+String(i).padStart(2,'0')+'.json'));
 self.addEventListener('install',e=>e.waitUntil(
  caches.open(CACHE).then(c=>c.addAll(FILES.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())

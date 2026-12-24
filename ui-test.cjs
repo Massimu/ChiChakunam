@@ -2,7 +2,7 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
 class Element{
  constructor(tag){this.tag=tag;this.children=[];this.value='';this.dataset={};this.style={};this.events={};this.classList={toggle(){}}}
  append(...n){this.children.push(...n)} replaceChildren(...n){this.children=n}
- setAttribute(){} addEventListener(type,fn){(this.events[type]??=[]).push(fn)}
+ setAttribute(){} removeAttribute(){} addEventListener(type,fn){(this.events[type]??=[]).push(fn)}
  fire(type){for(let fn of this.events[type]||[])fn({target:this})}
  showModal(){this.open=true} close(){this.open=false}
 }
@@ -39,6 +39,11 @@ function findDraft(node,key){if(!node||typeof node!=='object')return null;if(nod
  assert.deepEqual(Array.from(run('available().map(x=>x.name)'),x=>x).sort(),['Egg','Rice']);
  assert.equal(run("Kitchen.rank([{ingredients:['Rice','Egg']}],available())[0].missing.length"),0);
  run("go('discover')");assert.equal(run('pantryFocused'),false);assert.equal(run('selected.length'),0);
+ run("var testToggle=choiceButton('Pantry',false);testToggle.onclick()");
+ assert.equal(run('testToggle.checked'),true);
+ run("testToggle.onclick()");assert.equal(run('testToggle.checked'),false);
+ run("var testGroup=optionButtons([['a','A'],['b','B']],'a');testGroup.node.children[1].onclick()");
+ assert.equal(run('testGroup.value'),'b');
  console.log('Pantry and selected ingredients match together');
  console.log('Background updates preserve DOM and drafts across navigation');
 })().catch(e=>{console.error(e);process.exitCode=1});
