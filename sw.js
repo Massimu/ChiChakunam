@@ -1,6 +1,6 @@
 // Cache one complete app shell together. API requests are never cached.
-const CACHE='chicha-shell-13';
-const FILES=['./','./index.html','./style.css','./app.js','./recipes-home.js','./recipes-collection.js','./recipes-extra.js','./intelligence.js','./taxonomy.js','./profiles.js','./recipe-intake.js','./device.js','./catalog.js','./starter-data.js','./kitchen.js','./sync.js','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png'];
+const CACHE='chicha-shell-15';
+const FILES=['./','./index.html','./style.css','./app.js','./recipes-bakery.js','./community-recipes.json','./recipes-home.js','./recipes-collection.js','./recipes-extra.js','./intelligence.js','./taxonomy.js','./profiles.js','./recipe-intake.js','./device.js','./catalog.js','./starter-data.js','./kitchen.js','./sync.js','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png'];
 FILES.push(...Array.from({length:16},(_,i)=>'./data/recipes-'+String(i).padStart(2,'0')+'.json'));
 self.addEventListener('install',e=>e.waitUntil(
  caches.open(CACHE).then(c=>c.addAll(FILES.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())
@@ -11,6 +11,13 @@ self.addEventListener('activate',e=>e.waitUntil(
 self.addEventListener('fetch',e=>{
  let url=new URL(e.request.url);
  if(e.request.method!=='GET'||!url.href.startsWith(self.registration.scope))return;
+ // Approved public contributions may change without a new app release.
+ if(url.pathname.endsWith('/community-recipes.json')){
+  e.respondWith(caches.open(CACHE).then(async c=>{
+   try{let r=await fetch(e.request,{cache:'no-store'});if(r.ok)await c.put('./community-recipes.json',r.clone());return r}
+   catch(e){return (await c.match('./community-recipes.json'))||Response.error()}
+  }));return;
+ }
  e.respondWith(caches.open(CACHE).then(async cache=>{
   if(e.request.mode==='navigate')return (await cache.match('./index.html'))||fetch(e.request);
   return (await cache.match(e.request))||fetch(e.request);

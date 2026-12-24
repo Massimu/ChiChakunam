@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const key='chicha-kitchen';let legacy=null;try{let raw=localStorage.getItem(key);if(raw)legacy=Kitchen.normalize(JSON.parse(raw))}catch{}
-let data=Kitchen.blank(),session=null,connection=null,syncTimer=null,syncBusy=false,syncAgain=false,lastSynced=null,baseline=null,saveQueue=Promise.resolve(),retryDelay=15000;
+let data=Kitchen.blank(),session=null,connection=null,syncTimer=null,syncBusy=false,syncAgain=false,lastSynced=null,baseline=null,saveQueue=Promise.resolve(),retryDelay=15000,firstDirtyAt=0,syncMessage='Sign in to sync',syncKind='locked',syncStamp=null;
 let course='All',includePantry=true,pantryFocused=false,nearOnly=false,refreshPending=false,appUpdate=false,sortMode='Best match';let favoritesOnly=false;let tab='discover',query='',cuisine='All',ready=false,maxTime=120,toastTimer,selected=[],selectionMode=false;
 const norm=Kitchen.norm;
 function el(tag,txt,cls){let n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n}
@@ -13,11 +13,22 @@ function persist(){
  saveQueue=job;job.catch(e=>toast('Local save failed: '+e.message));return job;
 }
 function save(){if(!session){toast('Unlock your profile first');return}persist().then(()=>scheduleSync()).catch(()=>{})}
-function scheduleSync(delay=5000){if(!connection||!session)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncKitchen(),delay)}
+// Save locally first. Debounce network writes, with a maximum delay during continuous edits.
+function scheduleSync(delay=2500){
+ if(!connection||!session)return;
+ if(delay===2500){
+  if(!firstDirtyAt)firstDirtyAt=Date.now();
+  if(!navigator.onLine){profileStatus('Offline · saved on this device','offline');return}
+  if(!syncBusy)profileStatus('Changes queued for sync','pending');
+  delay=Math.min(delay,Math.max(0,30000-(Date.now()-firstDirtyAt)));
+ }
+ clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncKitchen(),delay);
+}
 async function syncKitchen(){
- if(!connection||!session||!navigator.onLine)return;
+ if(!connection||!session)return;
+ if(!navigator.onLine){profileStatus('Offline · saved on this device','offline');return}
  if(syncBusy){syncAgain=true;return}
- const c=connection,u=session;syncBusy=true;profileStatus('Synchronizing…');
+ const c=connection,u=session;syncBusy=true;profileStatus('Synchronizing…','busy');
  try{
   await saveQueue;let snapshot=JSON.parse(JSON.stringify(data));
   let remote=await ChichaProfile.read(c.repo,c.token,u.id,u.pin);
@@ -34,12 +45,15 @@ async function syncKitchen(){
    c.sha=await ChichaProfile.write(c.repo,c.token,u.id,u.pin,{username:u.username,profileId:u.id,kitchen:data},remote?.sha||null);
   }else c.sha=remote.sha;
   if(session!==u||connection!==c)return;
-  retryDelay=15000;baseline=JSON.parse(sent);lastSynced=sent;profileStatus('Private backup synchronized');
+  retryDelay=15000;baseline=JSON.parse(sent);lastSynced=sent;
+  firstDirtyAt=0;syncStamp=new Date().toISOString();
+  try{localStorage.setItem('chicha-sync-time:'+await ChichaProfile.locator(u.id),syncStamp)}catch{}
+  profileStatus('Private backup up to date','ok');
   if(u.remembered&&session===u){try{await ChichaDevice.saveBaseline(u.username,baseline)}catch(e){console.warn('Device checkpoint unavailable',e)}}
   if(JSON.stringify(data)!==sent)syncAgain=true;
  }catch(e){
   if(session!==u||connection!==c)return;
-  profileStatus('Sync paused · '+e.message);
+  profileStatus('Sync paused · '+e.message,'error');
   if(e instanceof TypeError||/GitHub (409|422|429|5\d\d)/.test(e.message)){
    scheduleSync(retryDelay);retryDelay=Math.min(retryDelay*2,300000);
   }else toast('Sync paused: '+e.message);
@@ -50,10 +64,10 @@ addEventListener('online',()=>syncKitchen());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncKitchen()});
 setInterval(()=>syncKitchen(),300000);
 function toast(s){$('toast').textContent=s;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',2800)}
-function modal(title){let d=$('dialog');d.replaceChildren(el('h2',title));if(!$('modal').open)$('modal').showModal();return d}
+function modal(title){let d=$('dialog');d.className='';d.replaceChildren(el('h2',title));if(!$('modal').open)$('modal').showModal();return d}
 $('close').onclick=()=>$('modal').close();
-let importedCatalog=[];const base=[...ChichaHome,...ChichaCollection,...ChichaExtra,...ChichaCatalog.recipes,...starterRecipes.map(r=>({...r,id:'starter-'+r.id}))];
-function allRecipes(){let m=new Map([...base,...importedCatalog,...data.customRecipes].map(r=>[String(r.id),r]));return [...m.values()]}
+let importedCatalog=[],communityCatalog=[];const base=[...ChichaBakery,...ChichaHome,...ChichaCollection,...ChichaExtra,...ChichaCatalog.recipes,...starterRecipes.map(r=>({...r,id:'starter-'+r.id}))];
+function allRecipes(){let m=new Map();for(let r of [...base,...importedCatalog,...communityCatalog,...data.customRecipes])m.set(String(r.id),{...m.get(String(r.id)),...r});return [...m.values()].filter(r=>!data.hiddenRecipes.includes(String(r.id)))}
 function today(){let d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 function available(){let pantry=data.pantry.filter(p=>!p.expiry||p.expiry>=today());return selectionMode?[...selected.map(Kitchen.item),...(includePantry?pantry:[])]:pantry}
 function ranked(){return Kitchen.recommend(allRecipes(),available(),data.cooked,today(),sortMode).map(r=>({...r,selectionMatches:selectionMode?Kitchen.rank([r],selected.map(Kitchen.item))[0].matched:0,searchText:recipeText(r)}))}
@@ -136,10 +150,18 @@ function recipeDetail(r){r=Kitchen.rank([r],available())[0];let d=modal(r.name);
  if(r.source){let a=el('a','Source & attribution · '+r.source.credit);if(/^https:\/\//i.test(r.source.url||''))a.href=r.source.url;a.target='_blank';a.rel='noopener noreferrer';d.append(a,el('p','CC BY-SA 4.0 · English machine translation','muted'))}
  d.append(el('h3','Method'));let method=el('p',r.steps||(r.catalog?'Ingredient guide only. Add your own tested method.':'No instructions provided.'));d.append(method);if(r.faSteps){let fa=false;d.append(btn('فارسی / English',()=>{fa=!fa;method.textContent=fa?r.faSteps:r.steps;method.className=fa?'persian':''},'pill'))}let actions=el('div',null,'actions');
  actions.append(btn('Add missing to shopping',()=>{r.missing.forEach(addShop);toast('Shopping list updated')}),btn('Plan meal',()=>{let date=prompt('Date (YYYY-MM-DD)',new Date().toLocaleDateString('sv-SE'));if(date&&/^\d{4}-\d{2}-\d{2}$/.test(date)){data.plan[date]=r.id;save();toast('Meal planned')}}),btn('Cook this dish',()=>cookDish(r),'primary'));actions.append(btn(data.favorites.includes(String(r.id))?'Remove favorite':'Save favorite',()=>{let id=String(r.id);data.favorites=data.favorites.includes(id)?data.favorites.filter(x=>x!==id):[...data.favorites,id];save();$('modal').close();render()}));
- if(data.customRecipes.some(x=>x.id===r.id)){
- actions.append(btn('Edit recipe',()=>editRecipe(r)),btn('Delete recipe',()=>{if(confirm('Delete this private recipe?')){data.customRecipes=data.customRecipes.filter(x=>x.id!==r.id);data.favorites=data.favorites.filter(id=>id!==String(r.id));for(let date of Object.keys(data.plan))if(data.plan[date]===r.id)delete data.plan[date];save();$('modal').close();render()}}));
- }
- if(r.catalog)actions.append(btn('Save with my method',()=>{let m=modal('Save '+r.name),method=el('textarea');m.append(el('p','Add your own preparation instructions.'),method,btn('Save private recipe',()=>{if(!method.value.trim())return;data.customRecipes.push({...r,id:'custom-'+crypto.randomUUID(),catalog:false,steps:method.value});save();$('modal').close();render();toast('Recipe saved')},'primary'))}));d.append(actions)}
+ let isPrivate=data.customRecipes.some(x=>String(x.id)===String(r.id));
+ actions.append(btn('Edit or complete recipe',()=>editRecipe(r)),btn('Propose to public catalog',()=>proposeRecipe(r)));
+ actions.append(btn(isPrivate?'Remove private recipe or edit':'Hide from my recipes',()=>{
+  if(!confirm(isPrivate?'Remove this private recipe or correction?':'Hide this recipe on your profile?'))return;
+  data.customRecipes=data.customRecipes.filter(x=>String(x.id)!==String(r.id));
+  if(!isPrivate||base.some(x=>String(x.id)===String(r.id))||importedCatalog.some(x=>String(x.id)===String(r.id))||communityCatalog.some(x=>String(x.id)===String(r.id)))data.hiddenRecipes=[...new Set([...data.hiddenRecipes,String(r.id)])];
+  data.favorites=data.favorites.filter(id=>String(id)!==String(r.id));
+  for(let date of Object.keys(data.plan))if(String(data.plan[date])===String(r.id))delete data.plan[date];
+  save();$('modal').close();render();toast('Removed from your profile');
+ }));
+ if(isPrivate&&String(r.id).startsWith('custom-')){} 
+ d.append(actions)}
 // Cooking uses the saved pantry even when discovery used a temporary selection.
 function cookDish(r){
  let d=modal('Cooking · '+r.name);
@@ -178,7 +200,7 @@ function reviewCooking(r){
 }
 // A private recipe keeps ingredient amounts separate from names so pantry matching remains reliable.
 function editRecipe(existing=null,options={}){
- let d=modal(options.imported?'Review imported recipe':existing?'Edit your recipe':'New recipe');
+ let d=modal(options.imported?'Review imported recipe':existing?'Edit or complete recipe':'New recipe');
  let name=field(d,'Recipe name'),fa=field(d,'Persian name (optional)'),cuisineField=field(d,'Cuisine (optional)'),time=field(d,'Minutes','number');
  name.value=existing?.name||'';fa.value=existing?.fa||'';cuisineField.value=existing?.type||'';time.value=existing?.time||'';
  d.append(el('h3','Food labels'),el('p','Choose any that apply. Add your own labels below.','muted'));
@@ -228,7 +250,7 @@ function editRecipe(existing=null,options={}){
  d.append(el('h3','Cooking method'),method,el('h3','Persian method (optional)'),persianMethod);
  d.append(btn('Save recipe',()=>{
   let entries=fields.filter(x=>x.n.value.trim()),title=name.value.trim();
-  if(!title||!entries.length||!method.value.trim()){toast('Add a name, ingredients and cooking instructions');return}
+  if(!title||!entries.length){toast('Add a name and at least one ingredient');return}
   let url=reference.value.trim();
   if(url&&!/^https?:\/\//i.test(url)){toast('Use an http or https source URL.');return}
   if(checkDuplicates().length&&!confirm('A similar recipe already exists. Save this as a separate recipe?'))return;
@@ -237,6 +259,7 @@ function editRecipe(existing=null,options={}){
   let recipe={id:existing?.id||'custom-'+crypto.randomUUID(),name:title,fa:fa.value.trim(),type:cuisineField.value.trim()||'Personal',time:Number(time.value)>0?Math.round(Number(time.value)):null,reference:url,source:existing?.source||null,
    ingredients:entries.map(x=>x.n.value.trim()),amounts:entries.map(x=>x.q.value.trim()),steps:method.value.trim(),faSteps:persianMethod.value.trim(),
    tags:[...new Set([...chosen,...tags.value.split(',').map(x=>x.trim()).filter(Boolean),...(autoBox.checked?proposed.groups:[])])]};
+  data.hiddenRecipes=data.hiddenRecipes.filter(id=>id!==String(recipe.id));
   let index=data.customRecipes.findIndex(x=>x.id===recipe.id);
   if(index<0)data.customRecipes.push(recipe);else data.customRecipes[index]=recipe;
   save();$('modal').close();render();toast('Recipe saved to your profile');
@@ -244,6 +267,22 @@ function editRecipe(existing=null,options={}){
  },'primary'));
 }
 // Parse locally, then let the user review each recipe before anything is saved.
+// Public proposals contain only the fields explicitly shown in the preview.
+function proposeRecipe(r){
+ let d=modal('Propose a public recipe');
+ let payload={id:String(r.id).startsWith('custom-')?'community-'+String(r.id).slice(7):String(r.id),name:r.name,fa:r.fa||'',type:r.type||'Other',time:r.time||null,ingredients:r.ingredients,amounts:r.amounts||[],steps:r.steps||'',faSteps:r.faSteps||'',tags:r.tags||[],reference:r.reference||''};
+ d.append(el('p','This proposal will be public on GitHub. Review every field. Pantry, shopping and profile data are excluded. A maintainer must approve it.'));
+ let preview=el('pre',JSON.stringify(payload,null,2));d.append(preview);
+ let consent=el('label',null,'pill'),box=el('input');box.type='checkbox';consent.append(box,document.createTextNode(' I have permission to share this recipe publicly'));
+ d.append(consent,btn('Open GitHub proposal',()=>{
+  if(!box.checked){toast('Confirm public sharing first');return}
+  if(!payload.steps.trim()){toast('Add cooking instructions before proposing');return}
+  let body='Recipe proposal\n\n\u0060\u0060\u0060json\n'+JSON.stringify(payload,null,2)+'\n\u0060\u0060\u0060';
+  let url='https://github.com/Massimu/ChiChakunam/issues/new?'+new URLSearchParams({title:'Recipe proposal: '+payload.name,body});
+  if(url.length>7500){toast('Proposal too long for a link. Copy the preview and open a GitHub issue.');return}
+  window.open(url,'_blank','noopener,noreferrer');
+ },'primary'));
+}
 function importRecipes(){
  let d=modal('Import recipes');
  d.append(el('p','Paste English or Persian recipe text, recipe JSON, or choose a TXT, Markdown, JSON or CSV file. Nothing is saved until reviewed.','muted'));
@@ -314,7 +353,9 @@ function render(){
  let list=ranked();$('stats').replaceChildren(...[[data.pantry.length,'pantry items'],[list.filter(r=>!r.catalog&&!r.missing.length).length,'ready meals'],[data.shopping.length,'shopping items']].map(([n,t])=>el('span',n+' '+t,'stat')));
  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));let v=$('view');v.replaceChildren();
  if(tab==='discover'||tab==='recipes'){
- v.append(el('h2',tab==='discover'?'Best matches for your pantry':'Recipe collection'));if(tab==='discover'&&!data.pantry.length&&!selectionMode)v.append(el('p','Add pantry items or choose ingredients below to personalize your results.','muted'));if(tab==='discover')v.append(picker(),el('p',pantryFocused?'Matching your saved pantry'+(selected.length?' and selected extras':''):selectionMode?(includePantry?'Matching selected ingredients and saved pantry':'Matching selected ingredients only'):'Matching your saved pantry','muted'));if(tab==='recipes')v.append(btn('Favorites',()=>{favoritesOnly=!favoritesOnly;render()},favoritesOnly?'primary':''),btn('Add your recipe',()=>editRecipe()),btn('Import or paste recipes',()=>importRecipes(),'primary'));let f=el('div',null,'filters'),s=el('input');s.placeholder='Search dishes or ingredients';s.value=query;bindDraft(s,tab+'-search');s.setAttribute('aria-label','Search recipes');let sel=el('select');sel.setAttribute('aria-label','Cuisine');for(let x of ['All',...new Set(list.map(r=>r.type))]){let o=el('option',x);sel.append(o)}sel.value=cuisine;let time=el('select');time.setAttribute('aria-label','Maximum cooking time');for(let n of [15,30,45,60,120]){let o=el('option',n===120?'Any time':'≤ '+n+' min');o.value=n;time.append(o)}time.value=maxTime;let label=el('label',null,'pill'),check=el('input');check.type='checkbox';check.checked=ready;label.append(check,document.createTextNode(' Ready only'));let near=el('label',null,'pill'),nearCheck=el('input');nearCheck.type='checkbox';nearCheck.checked=nearOnly;near.append(nearCheck,document.createTextNode(' Up to 2 missing'));nearCheck.onchange=()=>{nearOnly=nearCheck.checked;draw()};let sort=el('select');sort.setAttribute('aria-label','Recommendation order');
+ v.append(el('h2',tab==='discover'?'Best matches for your pantry':'Recipe collection'));if(tab==='discover'&&!data.pantry.length&&!selectionMode)v.append(el('p','Add pantry items or choose ingredients below to personalize your results.','muted'));if(tab==='discover')v.append(picker(),el('p',pantryFocused?'Matching your saved pantry'+(selected.length?' and selected extras':''):selectionMode?(includePantry?'Matching selected ingredients and saved pantry':'Matching selected ingredients only'):'Matching your saved pantry','muted'));if(tab==='recipes'&&data.hiddenRecipes.length)v.append(btn('Restore hidden recipes · '+data.hiddenRecipes.length,()=>{
+  if(confirm('Restore all recipes hidden on this profile?')){data.hiddenRecipes=[];save();render()}
+ }));if(tab==='recipes')v.append(btn('Favorites',()=>{favoritesOnly=!favoritesOnly;render()},favoritesOnly?'primary':''),btn('Add your recipe',()=>editRecipe()),btn('Import or paste recipes',()=>importRecipes(),'primary'));let f=el('div',null,'filters'),s=el('input');s.placeholder='Search dishes or ingredients';s.value=query;bindDraft(s,tab+'-search');s.setAttribute('aria-label','Search recipes');let sel=el('select');sel.setAttribute('aria-label','Cuisine');for(let x of ['All',...new Set(list.map(r=>r.type))]){let o=el('option',x);sel.append(o)}sel.value=cuisine;let time=el('select');time.setAttribute('aria-label','Maximum cooking time');for(let n of [15,30,45,60,120]){let o=el('option',n===120?'Any time':'≤ '+n+' min');o.value=n;time.append(o)}time.value=maxTime;let label=el('label',null,'pill'),check=el('input');check.type='checkbox';check.checked=ready;label.append(check,document.createTextNode(' Ready only'));let near=el('label',null,'pill'),nearCheck=el('input');nearCheck.type='checkbox';nearCheck.checked=nearOnly;near.append(nearCheck,document.createTextNode(' Up to 2 missing'));nearCheck.onchange=()=>{nearOnly=nearCheck.checked;draw()};let sort=el('select');sort.setAttribute('aria-label','Recommendation order');
  for(let value of ['Best match','Fewest missing','Use soon','More variety']){let o=el('option',value);o.value=value;sort.append(o)}
  sort.value=sortMode;sort.onchange=()=>{sortMode=sort.value;render()};
  f.append(s,btn('Search',()=>applySearch(),'primary'),sel,time,sort,label,near);let courses=el('div',null,'actions');courses.setAttribute('aria-label','Food categories');for(let t of ['All',...ChichaIntel.courseNames])courses.append(btn(t+({'Appetizers':' · پیش غذا','Main dishes':' · غذای اصلی','Side dishes':' · دورچین','Rice dishes':' · پلو','Sandwiches':' · ساندویچ','Snacks':' · میان وعده','Sauces & dips':' · سس و دیپ',Desserts:' · دسر',Cakes:' · کیک',Soups:' · سوپ',Salads:' · سالاد',Bread:' · نان',Stews:' · خورش',Breakfast:' · صبحانه',Drinks:' · نوشیدنی'}[t]||''),()=>{course=t;render()},course===t?'primary':'pill'));v.append(courses);let suggestions=el('div',null,'suggestions');v.append(f,suggestions);let grid=el('div',null,'grid');v.append(grid);
@@ -347,7 +388,7 @@ function render(){
  if(!current||JSON.stringify(current)!==JSON.stringify(p)){toast('Pantry changed during editing. Reopen this item before saving.');return}
  Object.assign(current,{name:a.value.trim(),qty:q.value,expiry:e.value,category:tag.value||categoryFor(a.value),tags:tags.value.split(',').map(x=>x.trim()).filter(Boolean)});save();$('modal').close();render()}))}),btn('Remove',()=>{data.pantry.splice(i,1);save();render()}));v.append(c)});
  let expired=data.pantry.filter(p=>p.expiry&&p.expiry<today()).length;if(expired)v.append(el('p',expired+' past-date items are excluded from matching. Check them before updating your pantry.','pill warn'));
- if(!data.pantry.length)v.append(el('p','Add ingredients or import your pantry JSON in Backup & sync.','empty'));v.append(btn('Find meals',()=>{selected=[];useMyPantry()},'primary'));
+ if(!data.pantry.length)v.append(el('p','Add ingredients above to build your pantry.','empty'));v.append(btn('Find meals',()=>{selected=[];useMyPantry()},'primary'));
  }else if(tab==='shop'){
  v.append(el('h2','Shopping list'));let f=el('form',null,'filters'),n=el('input');bindDraft(n,'shopping-name');n.placeholder='Add shopping item';n.required=true;f.append(n,el('button','Add'));f.onsubmit=e=>{e.preventDefault();if(n.value.trim()){addShop(n.value.trim());clearDraft('shopping-name')}render()};v.append(f);
  data.shopping.forEach((s,i)=>{let c=el('div',null,'card line item');c.append(el('span',s),btn('Move to pantry',()=>{if(!data.pantry.some(p=>norm(p.name)===norm(s)))data.pantry.push(Kitchen.item(s));data.shopping.splice(i,1);save();render()}),btn('Remove',()=>{data.shopping.splice(i,1);save();render()}));v.append(c)});
@@ -355,11 +396,21 @@ function render(){
  v.append(el('h2','Meal plan'));for(let [date,id] of Object.entries(data.plan).sort()){let r=allRecipes().find(x=>String(x.id)===String(id)||String(x.id)==='starter-'+String(id));if(!r)continue;let c=el('div',null,'card line item');c.append(el('strong',date+' · '+r.name),btn('View',()=>recipeDetail(r)),btn('Remove',()=>{delete data.plan[date];save();render()}));v.append(c)}v.append(el('p','Open a recipe and choose Plan meal.','muted'),btn('Explore recipes',()=>go('recipes')));
  }else{v.append(el('h2','Cooking history'));for(let c of [...data.cooked].reverse())v.append(el('p',(c.name||'Meal')+' · '+new Date(c.at).toLocaleDateString(),'card'));if(!data.cooked.length)v.append(el('p','Meals you mark cooked appear here.','empty'))}
 }
-$('nav').onclick=e=>{if(e.target.dataset.tab)go(e.target.dataset.tab)};
+$('nav').onclick=e=>{let b=e.target.closest('[data-tab]');if(b)go(b.dataset.tab)};
 function download(name,obj){let a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function field(d,label,type='text'){let l=el('label',label),i=el('input');i.type=type;l.append(i);d.append(l);return i}
-function profileStatus(s){let n=$('profile-status');if(n)n.textContent=s;let indicator=$('sync-indicator');if(indicator)indicator.textContent=s}
-addEventListener('offline',()=>profileStatus('Offline · saved locally'));
+function profileStatus(s,kind){
+ syncMessage=s;syncKind=kind||(!session?'locked':'pending');
+ let n=$('profile-status');if(n)n.textContent=s;
+ let indicator=$('sync-indicator');if(indicator){indicator.textContent={locked:'Sign in',ok:'Protected',busy:'Syncing',pending:'Queued',offline:'Offline',error:'Needs attention'}[syncKind]||s;indicator.dataset.state=syncKind}
+ let detail=$('sync-detail');if(detail)detail.textContent=s;
+ let stamp=$('sync-stamp');if(stamp)stamp.textContent=syncStamp?new Date(syncStamp).toLocaleString():'No sync recorded on this device yet';
+}
+async function loadSyncStamp(id){
+ try{syncStamp=localStorage.getItem('chicha-sync-time:'+await ChichaProfile.locator(id))}catch{syncStamp=null}
+ profileStatus(syncMessage,syncKind);
+}
+addEventListener('offline',()=>profileStatus('Offline · saved on this device','offline'));
 function profileFields(d){
  let mode=el('select');for(let [v,t] of [['login','Sign in'],['create','Create profile']]){let o=el('option',t);o.value=v;mode.append(o)}d.append(mode);
  let username=field(d,'Username'),pin=field(d,'Six-digit PIN','password');
@@ -420,7 +471,7 @@ function profileFields(d){
    session={id:share,pin:p,username:name,remembered};connection={repo:repoName,token:t};data=Kitchen.normalize(initial);
    baseline=remote?JSON.parse(JSON.stringify(remote.value.kitchen)):null;lastSynced=null;
    if(remembered&&baseline){try{await ChichaDevice.saveBaseline(name,baseline)}catch{}}
-   pin.value=token.value=pairing.value='';$('profile-modal').close();$('profile-btn').textContent=name;profileStatus('Connected · syncing');render();scheduleSync();
+   pin.value=token.value=pairing.value='';$('profile-modal').close();$('profile-btn').textContent=name;profileStatus('Connected · syncing','pending');loadSyncStamp(share);render();scheduleSync();
    if(mode.value==='create')showShareId();
   }catch(e){status.textContent=e.message;details.open=true}
   finally{submit.disabled=false}
@@ -438,7 +489,7 @@ async function resumeDevice(){
   let checkpoint=await ChichaDevice.readBaseline(saved.username);
   session={id:saved.id,pin:saved.pin,username:saved.username,remembered:true};
   connection={repo:saved.repo,token:saved.token};data=Kitchen.normalize(local.kitchen);data.profileId=saved.id;baseline=checkpoint;
-  $('profile-btn').textContent=saved.username;profileStatus(navigator.onLine?'Restored · syncing':'Restored · offline');render();if(navigator.onLine)syncKitchen();return true;
+  $('profile-btn').textContent=saved.username;profileStatus(navigator.onLine?'Restored · syncing':'Restored · offline',navigator.onLine?'pending':'offline');await loadSyncStamp(saved.id);render();if(navigator.onLine)syncKitchen();return true;
  }catch(e){console.warn('Device restore unavailable',e);return false}
 }
 function showShareId(){
@@ -462,25 +513,27 @@ $('profile-btn').onclick=()=>{
     token.value='';$('modal').close();scheduleSync();toast('Repository reconnected');
    }catch(e){toast(e.message)}
   },'primary'));
- }),btn('Export kitchen JSON',()=>download('chichakunam-backup.json',data)),btn('Forget this device',async()=>{
+ }),btn('Forget this device',async()=>{
   if(!confirm('Remove saved sign-in credentials from this browser?'))return;
   try{await ChichaDevice.forget(session.username);await lockSession()}catch(e){toast(e.message)}
  }),btn('Lock profile',async()=>{await lockSession()}));
 };
 async function lockSession(){
-  await saveQueue.catch(()=>{});try{await ChichaDevice.lock()}catch{}clearTimeout(syncTimer);connection=null;session=null;baseline=null;pantryFocused=false;drafts.clear();data=Kitchen.blank();selected=[];selectionMode=false;$('modal').close();$('profile-btn').textContent='Sign in';profileStatus('Locked');render();openProfile();
+  await saveQueue.catch(()=>{});try{await ChichaDevice.lock()}catch{}clearTimeout(syncTimer);firstDirtyAt=0;syncStamp=null;connection=null;session=null;baseline=null;pantryFocused=false;drafts.clear();data=Kitchen.blank();selected=[];selectionMode=false;$('modal').close();$('profile-btn').textContent='Sign in';profileStatus('Locked','locked');render();openProfile();
 }
+// The normal backup experience is automatic. Recovery tools stay out of the
+// cooking workflow, and no private data is published to the public catalog.
 $('backup').onclick=()=>{
  if(!session){openProfile();return}
- let d=modal('Backup & import');d.append(el('p','Exports contain unencrypted kitchen data. Keep them private.'),btn('Export full kitchen backup',()=>download('chichakunam-backup.json',data),'primary'));
- let l=el('label','Import JSON or private Markdown notes'),f=el('input');f.type='file';f.accept='.json,.md,.txt,application/json,text/plain';f.multiple=true;l.append(f);d.append(l);
- f.onchange=async()=>{try{let incoming=Kitchen.blank();for(let file of f.files){let content=await file.text();if(/\.(md|txt)$/i.test(file.name)){incoming.notes.push({name:file.name,text:content});continue}incoming=Kitchen.merge(incoming,Kitchen.parseImport(JSON.parse(content),file.name))}
- if(confirm('Merge imported records into this profile?')){incoming.profileId=data.profileId;data=Kitchen.merge(data,incoming);save();render();$('modal').close();toast('Imported')}}catch(e){toast(e.message)}};
- d.append(btn('Restore previous encrypted local snapshot',async()=>{try{let prev=await ChichaProfile.previous(session.id,session.pin);if(!prev)throw Error('No previous snapshot');if(confirm('Replace local kitchen with previous snapshot?')){data=Kitchen.normalize(prev.kitchen);save();render();$('modal').close()}}catch(e){toast(e.message)}}));
- let legacyBox=el('details');legacyBox.append(el('summary','Restore an older ChiChakunam GitHub backup'));
- let lr=field(legacyBox,'Private repository'),lt=field(legacyBox,'GitHub token','password'),lp=field(legacyBox,'Old backup passphrase','password');
- legacyBox.append(btn('Read and merge old backup',async()=>{try{let old=await KitchenSync.read(lr.value,lt.value,lp.value);if(!old.data)throw Error('Old backup not found.');if(confirm('Merge the old backup into this profile?')){let id=data.profileId;data=Kitchen.merge(old.data,data);data.profileId=id;save();render();$('modal').close();toast('Old backup merged')}}catch(e){toast(e.message)}}));d.append(legacyBox);
- if(data.notes.length){d.append(el('h3','Private notes'));for(let note of data.notes){let details=el('details');details.append(el('summary',note.name),el('pre',note.text),btn('Create recipe from notes',()=>{let m=modal('Create recipe'),name=field(m,'Name'),ings=field(m,'Ingredients, comma separated'),method=el('textarea');method.value=note.text;m.append(method,btn('Save',()=>{let ingredients=ings.value.split(',').map(x=>x.trim()).filter(Boolean);if(!name.value.trim()||!ingredients.length)return;data.customRecipes.push({id:'custom-'+crypto.randomUUID(),name:name.value,type:'Personal',time:30,ingredients,steps:method.value});save();$('modal').close();render()},'primary'))}));d.append(details)}}
+ let d=modal('Sync & protection');d.classList.add('sync-panel');
+ let hero=el('div',null,'sync-hero'),icon=el('span','↻','sync-mark'),copy=el('div');
+ let detail=el('strong',syncMessage);detail.id='sync-detail';
+ copy.append(el('span','PRIVATE WORKSPACE','eyebrow'),detail);hero.append(icon,copy);d.append(hero);
+ let info=el('div',null,'sync-facts'),stamp=el('span',syncStamp?new Date(syncStamp).toLocaleString():'No sync recorded on this device yet');stamp.id='sync-stamp';
+ info.append(el('span','Last successful sync','muted'),stamp,el('span','Private repository','muted'),el('strong',connection?.repo||'Not connected'));d.append(info);
+ d.append(el('p','Changes save on this device first and sync automatically to your private repository when connected. Sync resumes when you reopen the app or return online.','muted'));
+ d.append(btn('Sync now',()=>syncKitchen(),'primary'));
+ let manage=el('details');manage.append(el('summary','Device & connection settings'),btn('Open profile settings',()=>{$('modal').close();$('profile-btn').click()}));d.append(manage);
 };
 async function loadCollection(){
  try{let all=[];for(let start=0;start<16;start+=4){let group=await Promise.all(Array.from({length:Math.min(4,16-start)},(_,j)=>fetch('data/recipes-'+String(start+j).padStart(2,'0')+'.json').then(r=>{if(!r.ok)throw Error('Collection unavailable');return r.json()})));all.push(...group.flat())}importedCatalog=all;queueViewUpdate();}catch(e){console.warn('Additional collection unavailable',e)}
@@ -497,3 +550,12 @@ if('serviceWorker'in navigator){
  });
  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>reg.update().catch(()=>{})).catch(()=>{});
 }
+
+async function loadCommunity(){
+ try{let r=await fetch('community-recipes.json',{cache:'no-store'});if(!r.ok)return;let list=await r.json();if(!Array.isArray(list))return;
+  let next=list.filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&Array.isArray(x.ingredients)&&x.ingredients.every(i=>typeof i==='string'));
+  if(JSON.stringify(next)!==JSON.stringify(communityCatalog)){communityCatalog=next;queueViewUpdate()}
+ }catch(e){console.warn('Public catalog unavailable',e)}
+}
+loadCommunity();setInterval(()=>{if(navigator.onLine)loadCommunity()},300000);
+addEventListener('online',loadCommunity);

@@ -3,7 +3,7 @@
 Responsive GitHub Pages kitchen companion with a public, offline-capable discovery catalog and private per-profile kitchen backups.
 
 ## Getting started
-Enable Settings → Pages → Deploy from a branch → main / root. Open the site online once to cache the application and recipe collection. Browser storage may be evicted, so keep a separate backup.
+Enable Settings → Pages → Deploy from a branch → main / root. Open the site online once to cache the application and recipe collection. Browser storage can be evicted; keep the private repository and your recovery credentials accessible.
 
 Create a private GitHub repository initialized with a README and a fine-grained token restricted to it with Contents read/write permission. Create a profile using a username and six-digit PIN. Save the secret profile ID in a password manager.
 
@@ -11,7 +11,7 @@ Keep me signed in stores the PIN, profile ID and GitHub token encrypted in this 
 
 To add a browser, sign in on an existing device, choose Profile → Pair another device, and privately transfer the code. On the new browser enter the username, PIN and code once. The code contains repository access credentials and is a bearer secret. The app checks its 15-minute expiry, but that expiry cannot revoke a copied GitHub token. Revoke the token on GitHub if exposed. Manual restore accepts the repository, token and secret profile ID. GitHub Pages has no central authentication service, so an unpaired browser cannot discover private repositories from a username and PIN alone.
 
-Profiles are encrypted using AES-GCM and PBKDF2-SHA-256 (600,000 iterations), with the random ID and PIN as key material. The private repository stores encrypted files under a hash of the ID. Local encrypted snapshots and GitHub history provide recovery copies. Sync runs while connected, after edits, on returning to the app and periodically. Independent changes merge against the last synced snapshot. Concurrent edits to the same entry favor the local device; concurrent GitHub writes can require retry. Use Reconnect GitHub to replace an expired token. An encrypted local snapshot can be restored in Backup & import. Plain JSON exports contain private data. Existing unencrypted local data remains until removed by the user. On profile creation you can import it. Older passphrase-based GitHub backups can be merged through Backup & import.
+Profiles are encrypted using AES-GCM and PBKDF2-SHA-256 (600,000 iterations), with the random ID and PIN as key material. The private repository stores encrypted files under a hash of the ID. Local encrypted snapshots and GitHub history provide recovery copies. Sync runs while connected, after edits, on returning to the app and periodically. Independent changes merge against the last synced snapshot. Concurrent edits to the same entry favor the local device; concurrent GitHub writes can require retry. Use Reconnect GitHub to replace an expired token. The header Sync panel shows connection status and the last successful sync on this device. Changes are saved locally and automatically synchronized while the app is open and online. Sync retries on transient failures and when the app returns online. Browsers may suspend background work after closing the app. Use the private repository history to recover older encrypted backups if necessary. Keep your secret profile ID and token safe for recovery. Existing unencrypted local data can be imported when creating a profile.
 
 ## Mobile installation
 Open the Pages site in Chrome on Android and choose Install app. On iPhone or iPad, open in Safari and use Share → Add to Home Screen. Installation and browser storage are device-specific.
@@ -22,7 +22,7 @@ The app includes 87 curated bilingual food guides and 81 curated bilingual ingre
 ## Attribution
 - Food taxonomy adapted from [Open Food Facts](https://github.com/openfoodfacts/openfoodfacts-server/blob/main/taxonomies/food/ingredients.txt), [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Extracted names, translations, synonyms and parents; descriptions omitted.
 - Recipe records adapted from [Open Recipe Corpus](https://github.com/Rippy1911/open-recipe-corpus), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). English is machine-translated from Polish. Each record links to its original source and attribution. Structured fields were selected and reformatted. See [source policy](https://github.com/Rippy1911/open-recipe-corpus/blob/main/SOURCES.md). Recipe data in data/ is distributed under CC BY-SA 4.0.
-- Curated guides are indicative original metadata. Private user content is never added to the public catalog automatically.
+- Curated guides are indicative original metadata. Private user content is never published automatically. A user can explicitly propose a recipe for public sharing; a maintainer can approve it with the approve-recipe issue label. The workflow validates and publishes approved recipes to the catalog. GitHub Actions and write permissions must be enabled, and Pages must rebuild after the commit. Review licensing and content before approval.
 
 ## Checks
 Run `node tests.cjs` and `node ui-test.cjs`. Real GitHub authentication and device installation require a live account and browser. 
