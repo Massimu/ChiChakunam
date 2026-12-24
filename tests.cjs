@@ -58,3 +58,10 @@ assert.equal(K.cookingInventory({ingredients:['Rice']},pantry,'2030-02-01').leng
 const rec=K.recommend([{id:'1',ingredients:['Rice']},{id:'2',ingredients:['Onion']}],pantry,[],'2030-01-01','Use soon');
 assert.equal(rec[0].id,'1');
 console.log('Cooking review and recommendation tests passed');
+
+const home=require('./recipes-home.js');
+assert.equal(home.length,65);
+assert.equal(new Set(home.map(r=>r.id)).size,65);
+assert.ok(home.every(r=>r.name&&r.fa&&r.steps&&r.faSteps&&r.ingredients.length&&intel.courseNames.includes(r.type)));
+assert.equal(K.rank([{ingredients:['Rice','Egg']}],[{name:'Rice'},{name:'Egg'}])[0].coverage,1);
+console.log('New bilingual collection passed');

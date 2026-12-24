@@ -48,3 +48,9 @@ Background catalog and sync updates defer full view refreshes while a form has a
 
 ## Stable editing
 Background sync and catalog downloads never rebuild the current view. Use Show latest data or navigate to another section to see updates. Form drafts are retained in memory across view changes and are cleared when the profile is locked. Recipe search shows suggestions while typing and updates the result grid on Search or Enter. App updates prompt for a reload. Drafts are not persisted across browser restarts.
+
+
+## Pantry discovery and home recipes
+Use my pantry combines current, non-expired saved items with any selected extras. Browse the saved pantry directly in the ingredient picker or turn off Include saved pantry to search only selected ingredients. Use Browse all recipes to remove the pantry focus.
+
+The main catalog includes 65 additional original English and Persian home recipes with ingredient lists and methods. They cover appetizers, salads, soups, main dishes, rice dishes, desserts, cakes, breakfasts, sandwiches, snacks and sauces. Cooking times are not estimated for these guides. The service worker caches the new collection for offline use.
