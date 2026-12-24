@@ -54,3 +54,8 @@ Background sync and catalog downloads never rebuild the current view. Use Show l
 Use my pantry combines current, non-expired saved items with any selected extras. Browse the saved pantry directly in the ingredient picker or turn off Include saved pantry to search only selected ingredients. Use Browse all recipes to remove the pantry focus.
 
 The main catalog includes 65 additional original English and Persian home recipes with ingredient lists and methods. They cover appetizers, salads, soups, main dishes, rice dishes, desserts, cakes, breakfasts, sandwiches, snacks and sauces. Cooking times are not estimated for these guides. The service worker caches the new collection for offline use.
+
+## Adding and importing recipes
+Open Recipes → Add your recipe for a manual entry, or Import or paste recipes to review text or a file. Plain text works best with a title followed by Ingredients and Instructions headings (Persian headings are supported). JSON supports recipe records and schema.org Recipe objects, including graphs and HowToStep instructions. CSV supports name, ingredients and steps columns; quote fields containing commas. Files are limited to 1 MB and structured imports to 50 recipes.
+
+Review each imported recipe before saving. The editor suggests food and ingredient labels, supports custom labels and optional source links, and warns about similar titles. Automatic labels can be switched off. Imported recipes are saved to the active private profile through its existing backup flow. They do not publish to the public catalog. URL fetching, image OCR and automatic translation are unavailable.

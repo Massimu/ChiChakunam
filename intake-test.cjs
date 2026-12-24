@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const I=require('./recipe-intake.js'),K=require('./kitchen.js'),intel=require('./intelligence.js');
+const text='Lentil soup\nIngredients\n2 cups lentils\n1 onion\nInstructions\n1. Simmer until tender.';
+let [r]=I.parse(text);assert.equal(r.name,'Lentil soup');assert.deepEqual(r.ingredients,['lentils','onion']);assert.deepEqual(r.amounts,['2 cups','1']);assert.ok(r.steps.includes('Simmer'));
+let [fa]=I.parse('سوپ عدس\nمواد لازم\n۲ پیمانه عدس\n۱ عدد پیاز\nطرز تهیه\nتا نرمی بپزید.');
+assert.deepEqual(fa.ingredients,['عدس','پیاز']);assert.equal(fa.amounts[0],'۲ پیمانه');
+let [json]=I.parse(JSON.stringify({'@graph':[{'@type':'Recipe',name:'Cake',recipeIngredient:['2 eggs','1 cup flour'],recipeInstructions:[{'@type':'HowToStep',text:'Mix.'},{'@type':'HowToStep',text:'Bake.'}],totalTime:'PT1H20M',recipeCategory:'Desserts',url:'https://example.com/cake'}]}));
+assert.equal(json.time,80);assert.equal(json.reference,'https://example.com/cake');assert.deepEqual(json.ingredients,['eggs','flour']);assert.ok(json.steps.includes('Bake.'));
+let [csv]=I.parse('name,ingredients,steps\nSoup,"2 cups rice; 1 onion",Simmer','recipes.csv');assert.deepEqual(csv.amounts,['2 cups','1']);
+assert.throws(()=>I.parse('https://example.com/recipe'));
+assert.ok(I.labels(r,intel).courses.includes('Soups'));
+assert.equal(I.duplicates(r,[{id:'a',name:'Lentil soup'}]).length,1);
+let saved=K.normalize({customRecipes:[{...json,id:'mine'}]}).customRecipes[0];
+assert.equal(saved.reference,json.reference);assert.deepEqual(saved.amounts,json.amounts);
+console.log('Recipe import and private round-trip passed');

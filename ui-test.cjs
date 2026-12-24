@@ -11,7 +11,7 @@ const ctx=vm.createContext({document:doc,localStorage:{getItem:k=>storage.get(k)
 function run(s){return vm.runInContext(s,ctx)}
 function findDraft(node,key){if(!node||typeof node!=='object')return null;if(node.dataset?.draft===key)return node;for(let c of node.children||[]){let found=findDraft(c,key);if(found)return found}return null}
 (async()=>{
- for(let file of ['taxonomy.js','intelligence.js','recipes-home.js','recipes-collection.js','recipes-extra.js','profiles.js','catalog.js','starter-data.js','kitchen.js','sync.js','app.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx,{filename:file});
+ for(let file of ['taxonomy.js','intelligence.js','recipe-intake.js','recipes-home.js','recipes-collection.js','recipes-extra.js','profiles.js','catalog.js','starter-data.js','kitchen.js','sync.js','app.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx,{filename:file});
  await new Promise(resolve=>setImmediate(resolve));
  assert.ok(ids.get('view').children.length);
  for(let tab of ['pantry','discover','recipes','shop','plan','history'])run('go('+JSON.stringify(tab)+')');
@@ -29,6 +29,8 @@ function findDraft(node,key){if(!node||typeof node!=='object')return null;if(nod
  run("clearDraft('pantry-name','pantry-qty');render()");
  assert.equal(findDraft(view,'pantry-name').value,'');
  run('editRecipe()');assert.ok(ids.get('dialog').children.length>10);
+ run('importRecipes()');assert.ok(ids.get('dialog').children.length>3);
+ run("editRecipe({name:'Lentil soup',ingredients:['Lentils'],amounts:['1 cup'],steps:'Simmer',tags:[]},{imported:true})");
  run("cookDish({id:'test',name:'Rice',ingredients:['Rice'],steps:'Cook'});reviewCooking({id:'test',name:'Rice',ingredients:['Rice']})");
  assert.ok(ids.get('dialog').children.length>=3);
  run("data=Kitchen.normalize({pantry:[{name:'Rice'},{name:'Milk',expiry:'2000-01-01'}]});go('discover');selected=['Egg'];useMyPantry()");
