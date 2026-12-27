@@ -228,7 +228,7 @@ dialog h2{font-family:Georgia,serif;font-weight:500}
 }
 @media(max-width:700px){
  header{padding-block:12px 10px}
- nav{margin:0;gap:2px;border:0;border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+ nav{top:auto;bottom:0;margin:0;gap:2px;border:0;border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
  nav button.active{background:var(--sage);border:0;color:var(--deep)}
  .hero{grid-template-columns:1fr;gap:16px;border-radius:21px;padding:19px}
  .hero h1{font-size:clamp(38px,10vw,62px);max-width:13ch;line-height:1}
