@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),K=require('./kitchen.js');
+assert.deepEqual(K.weekDates('2026-12-27'),['2026-12-21','2026-12-22','2026-12-23','2026-12-24','2026-12-25','2026-12-26','2026-12-27']);
+assert.equal(K.weekDates('2026-12-27',1)[0],'2026-12-28');
+assert.equal(K.shiftDate('2026-02-30',1),null);
+assert.equal(K.shiftDate('2028-02-28',1),'2028-02-29');
+assert.deepEqual(K.expiringItems([{name:'old',expiry:'2026-12-26'},{name:'soon',expiry:'2026-12-29'},{name:'later',expiry:'2027-01-03'}],'2026-12-27').map(x=>x.name),['soon']);
+let recipes=[{id:'a',steps:'Cook. Serve.',ingredients:['Rice','Egg']},{id:'b',steps:'Mix',ingredients:['Rice','Milk']}];
+assert.deepEqual(K.plannedShopping({'2026-12-27':'a','2026-12-28':'b'},recipes,[{name:'Rice'}],['2026-12-27','2026-12-28'],'2026-12-27'),['Egg','Milk']);
+let ranked=K.recommend(recipes,[{name:'Rice'},{name:'Egg'}],[],'2026-12-27');
+assert.equal(K.dailyPick(ranked,'2026-12-27').id,'a');
+assert.equal(K.dailyPick(ranked,'2026-12-27').id,K.dailyPick([...ranked].reverse(),'2026-12-27').id);
+assert.deepEqual(K.cookingSteps('1. Chop.\n2. Cook.'),['Chop.','Cook.']);
+console.log('Dashboard, calendar, shopping and cooking tests passed');

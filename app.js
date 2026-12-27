@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const key='chicha-kitchen';let legacy=null;try{let raw=localStorage.getItem(key);if(raw)legacy=Kitchen.normalize(JSON.parse(raw))}catch{}
 let data=Kitchen.blank(),session=null,connection=null,syncTimer=null,syncBusy=false,syncAgain=false,lastSynced=null,baseline=null,saveQueue=Promise.resolve(),retryDelay=15000,firstDirtyAt=0,syncMessage='Sign in to sync',syncKind='locked',syncStamp=null;
-let courseFilter=new Set(),cuisineFilter=new Set(),lastRandomId=null,includePantry=true,pantryFocused=false,nearOnly=false,refreshPending=false,appUpdate=false,sortMode='Best match';let favoritesOnly=false;let tab='discover',query='',ready=false,maxTime=120,toastTimer,selected=[],selectionMode=false;
+let courseFilter=new Set(),cuisineFilter=new Set(),lastRandomId=null,includePantry=true,pantryFocused=false,nearOnly=false,refreshPending=false,appUpdate=false,sortMode='Best match';let planWeekOffset=0,soonOnly=false,focusedDiscovery=false;let favoritesOnly=false;let tab='discover',query='',ready=false,maxTime=120,toastTimer,selected=[],selectionMode=false;
 const norm=Kitchen.norm;
 function el(tag,txt,cls){let n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n}
 function btn(txt,fn,cls){let b=el('button',txt,cls);b.type='button';b.onclick=fn;return b}
@@ -127,7 +127,7 @@ function useMyPantry(){
  // Keep any selected extras and include the actual saved pantry.
  selectionMode=selected.length>0;includePantry=true;pantryFocused=true;
  tab='discover';courseFilter.clear();cuisineFilter.clear();query='';clearDraft('discover-search');ready=false;nearOnly=false;sortMode='Best match';
- render();
+ render();if(typeof window!=='undefined')window.scrollTo(0,0);
  if(!currentPantry().length)toast('Your saved pantry is empty. Add items in Pantry.');
 }
 function picker(){
@@ -182,7 +182,7 @@ function recipeDetail(r){r=Kitchen.rank([r],available())[0];let d=modal(r.name);
  }
  if(r.source){let a=el('a','Source & attribution · '+r.source.credit);if(/^https:\/\//i.test(r.source.url||''))a.href=r.source.url;a.target='_blank';a.rel='noopener noreferrer';d.append(a,el('p','CC BY-SA 4.0 · English machine translation','muted'))}
  d.append(el('h3','Method'));let method=el('p',r.steps||(r.catalog?'Ingredient guide only. Add your own tested method.':'No instructions provided.'));d.append(method);if(r.faSteps){let fa=false;d.append(btn('فارسی / English',()=>{fa=!fa;method.textContent=fa?r.faSteps:r.steps;method.className=fa?'persian':''},'pill'))}let actions=el('div',null,'actions');
- actions.append(btn('Add missing to shopping',()=>{r.missing.forEach(addShop);toast('Shopping list updated')}),btn('Plan meal',()=>{let date=prompt('Date (YYYY-MM-DD)',new Date().toLocaleDateString('sv-SE'));if(date&&/^\d{4}-\d{2}-\d{2}$/.test(date)){data.plan[date]=r.id;save();toast('Meal planned')}}),btn('Cook this dish',()=>cookDish(r),'primary'));actions.append(btn(data.favorites.includes(String(r.id))?'Remove favorite':'Save favorite',()=>{let id=String(r.id);data.favorites=data.favorites.includes(id)?data.favorites.filter(x=>x!==id):[...data.favorites,id];save();$('modal').close();render()}));
+ actions.append(btn('Add missing to shopping',()=>{r.missing.forEach(addShop);toast('Shopping list updated')}),btn('Plan meal',()=>planRecipe(r)),btn('Cook this dish',()=>cookDish(r),'primary'));actions.append(btn(data.favorites.includes(String(r.id))?'Remove favorite':'Save favorite',()=>{let id=String(r.id);data.favorites=data.favorites.includes(id)?data.favorites.filter(x=>x!==id):[...data.favorites,id];save();$('modal').close();render()}));
  let isPrivate=data.customRecipes.some(x=>String(x.id)===String(r.id));
  actions.append(btn('Edit or complete recipe',()=>editRecipe(r)),btn('Propose to public catalog',()=>proposeRecipe(r)));
  actions.append(btn(isPrivate?'Remove private recipe or edit':'Hide from my recipes',()=>{
@@ -198,11 +198,26 @@ function recipeDetail(r){r=Kitchen.rank([r],available())[0];let d=modal(r.name);
 // Cooking uses the saved pantry even when discovery used a temporary selection.
 function cookDish(r){
  let d=modal('Cooking · '+r.name);
- d.append(el('p','Follow the method below. After cooking, review what remains in your pantry.','muted'));
- let method=el('p',r.steps||(r.catalog?'This is an ingredient guide. Add a method before cooking.':'No method provided.'));
- d.append(method);
- if(r.faSteps){let fa=false;d.append(btn('فارسی / English',()=>{fa=!fa;method.textContent=fa?r.faSteps:r.steps;method.className=fa?'persian':''},'pill'))}
- d.append(btn('Finish cooking · review pantry',()=>reviewCooking(r),'primary'),btn('Back to recipe',()=>recipeDetail(r)));
+ if(!r.steps||r.catalog){
+  d.append(el('p','This recipe has no cooking method yet. Add one before starting.','muted'),
+   btn('Add cooking method',()=>editRecipe(r),'primary'));return;
+ }
+ // Keep the cooking view in the dialog so the recipe remains one tap away.
+ let steps=Kitchen.cookingSteps(r.steps),index=0,stage=el('div',null,'cook-stage');
+ function draw(){
+  stage.replaceChildren();
+  let progress=el('div',null,'bar'),fill=el('i');fill.style.width=((index+1)/steps.length*100)+'%';progress.append(fill);
+  stage.append(el('span','STEP '+(index+1)+' OF '+steps.length,'eyebrow'),progress,el('p',steps[index],'cook-instruction'));
+  let controls=el('div',null,'actions'),back=btn('Previous',()=>{index--;draw()});
+  back.disabled=index===0;controls.append(back);
+  if(index<steps.length-1)controls.append(btn('Next step',()=>{index++;draw()},'primary'));
+  else controls.append(btn('Finish · review pantry',()=>reviewCooking(r),'primary'));
+  stage.append(controls);
+ }
+ d.append(stage);
+ let ingredients=el('details');ingredients.append(el('summary','Ingredients & amounts'));
+ for(let [i,name] of r.ingredients.entries())ingredients.append(el('p',ingredientText(name)+(r.amounts?.[i]?' · '+r.amounts[i]:''),'pill'));
+ d.append(ingredients,btn('Back to recipe',()=>recipeDetail(r)));draw();
 }
 function reviewCooking(r){
  let d=modal('Review pantry · '+r.name),rows=Kitchen.cookingInventory(r,data.pantry,today());
@@ -374,7 +389,7 @@ function recipeCard(r){
  actions.append(btn('View recipe',()=>recipeDetail(r),'primary'),favorite);
  c.append(art,body,actions);return c;
 }
-function go(t,preserveSelection=false){if((t==='discover'||t==='recipes')&&!preserveSelection){selectionMode=false;pantryFocused=false;selected=[];includePantry=true}sortMode='Best match';favoritesOnly=false;courseFilter.clear();cuisineFilter.clear();nearOnly=false;tab=t;query='';ready=false;maxTime=120;render()}
+function go(t,preserveSelection=false){focusedDiscovery=false;if((t==='discover'||t==='recipes')&&!preserveSelection){selectionMode=false;pantryFocused=false;selected=[];includePantry=true}sortMode='Best match';favoritesOnly=false;soonOnly=false;courseFilter.clear();cuisineFilter.clear();nearOnly=false;tab=t;query='';ready=false;maxTime=120;render();if(typeof window!=='undefined')window.scrollTo(0,0)}
 // Background tasks update data only. They never replace a live form or dialog.
 // Draft values survive deliberate view rebuilds and navigation in this session.
 const drafts=new Map();
@@ -398,13 +413,138 @@ $('view-update').onclick=()=>{
  }
  render();
 };
+// The dashboard uses the same pantry matching as the recipe browser.
+function startDiscovery(mode){
+ go('discover');focusedDiscovery=true;
+ if(mode==='ready')ready=true;
+ if(mode==='soon'){soonOnly=true;sortMode='Use soon'}
+ if(mode==='quick')maxTime=30;
+ if(mode==='persian')cuisineFilter.add('Persian');
+ if(mode==='sweet')courseFilter.add('Desserts');
+ render();
+}
+function showUseSoon(){
+ let items=Kitchen.expiringItems(data.pantry,today());
+ let d=modal('Use soon');
+ d.append(el('p','Items with a recorded date in the next three days. Check their condition and packaging before use.','muted'));
+ for(let p of items)d.append(el('p',ingredientText(p.name)+' · '+p.expiry,'card'));
+ if(!items.length)d.append(el('p','No upcoming dates recorded.','empty'));
+ d.append(btn('Find meals using these items',()=>{$('modal').close();startDiscovery('soon')},'primary'));
+}
+function renderDashboard(list){
+ let soon=Kitchen.expiringItems(data.pantry,today()),pick=Kitchen.dailyPick(list,today()),panel=$('daily-pick');
+ panel.replaceChildren();
+ let art=el('img');art.src='art/kitchen-table.svg';art.alt='';art.className='daily-art';
+ let content=el('div',null,'daily-content');
+ content.append(el('span','TODAY’S PICK','eyebrow'));
+ if(pick){
+  content.append(el('h2',pick.name));
+  if(pick.fa)content.append(el('p',pick.fa,'persian'));
+  let reason=pick.soonItems?.length?'Uses ingredients dated soon':pick.missing.length?pick.missing.length+' ingredients to get':'Matches your pantry';
+  if(!data.pantry.length)reason='Explore a recipe from the collection';
+  content.append(el('p',reason,'muted'),btn('Open recipe',()=>recipeDetail(pick),'primary'));
+ }else content.append(el('p','Add a recipe with a method to get a daily pick.','muted'));
+ panel.append(art,content);
+ let shelf=$('home-shelf');shelf.replaceChildren();
+ let heading=el('div',null,'shelf-heading');heading.append(el('span','EXPLORE','eyebrow'),el('h2','Find your next dish'));
+ let cards=el('div',null,'shelf-cards');
+ for(let [mode,title,subtitle,style] of [
+  ['ready','Ready now','Match your pantry','ready'],
+  ['quick','30 minutes','Quick recipes','quick'],
+  ['persian','Persian kitchen','Explore the collection','persian'],
+  ['sweet','Something sweet','Desserts and baking','sweet']
+ ]){
+  let card=btn('',()=>startDiscovery(mode),'shelf-card shelf-'+style);
+  card.append(el('span',subtitle,'shelf-caption'),el('strong',title),el('span','Explore →','shelf-link'));cards.append(card);
+ }
+ shelf.append(heading,cards);
+ $('home-actions').replaceChildren(
+  btn('Cook with pantry',()=>{selected=[];useMyPantry()},'primary'),
+  btn('Plan the week',()=>{planWeekOffset=0;go('plan')},'choice'),
+  btn('Use soon · '+soon.length,showUseSoon,'choice'));
+}
+function recipeById(id){
+ return allRecipes().find(r=>String(r.id)===String(id)||String(r.id)==='starter-'+String(id));
+}
+function planRecipe(r,date=today()){
+ let d=modal('Plan · '+r.name),input=field(d,'Meal date','date');
+ input.value=date;input.required=true;
+ d.append(btn('Save to meal plan',()=>{
+  let day=Kitchen.shiftDate(input.value,0);
+  if(!day){toast('Choose a valid date.');return}
+  if(data.plan[day]&&String(data.plan[day])!==String(r.id)&&!confirm('Replace the meal already planned for this date?'))return;
+  data.plan[day]=r.id;save();$('modal').close();toast('Meal planned');if(tab==='plan')render();
+ },'primary'));
+}
+function choosePlanRecipe(day){
+ let d=modal('Choose a meal'),input=el('input'),results=el('div',null,'plan-search-results');
+ input.placeholder='Search recipes in English or Persian';input.setAttribute('aria-label','Search recipes');
+ let pool=allRecipes().filter(r=>!r.catalog&&r.steps);
+ function draw(){
+  let matches=pool.filter(r=>Kitchen.search(recipeText(r),input.value));
+  results.replaceChildren(...matches.slice(0,20).map(r=>btn(r.name+(r.fa?' · '+r.fa:''),()=>planRecipe(r,day),'choice')));
+  if(!matches.length)results.append(el('p','No recipes found.','muted'));
+  if(matches.length>20)results.append(el('p','Type more to narrow the results.','muted'));
+ }
+ input.oninput=draw;d.append(el('p',day,'muted'),input,results);draw();
+}
+function planShoppingPreview(days){
+ let missing=Kitchen.plannedShopping(data.plan,allRecipes(),data.pantry,days,today());
+ let existing=new Set(data.shopping.map(norm)),add=missing.filter(i=>!existing.has(norm(i)));
+ let d=modal('Shopping for this week');
+ d.append(el('p','Ingredients missing from your current pantry for the displayed week. Quantities are not combined.','muted'));
+ if(!missing.length)d.append(el('p','No missing ingredients found.','empty'));
+ for(let i of missing)d.append(el('p',ingredientText(i)+(existing.has(norm(i))?' · Already on list':''),'pill'));
+ let b=btn('Add '+add.length+' to shopping',()=>{
+  // Recheck the latest list before adding, including changes from sync.
+  let seen=new Set(data.shopping.map(norm));
+  for(let i of add)if(!seen.has(norm(i))){data.shopping.push(i);seen.add(norm(i))}
+  save();$('modal').close();toast('Shopping list updated');if(tab==='shop')render();
+ },'primary');b.disabled=!add.length;d.append(b);
+}
+// Receiving a shopping item records the actual quantity and date, if known.
+function receiveShopping(name){
+ let d=modal('Move to pantry'),qty=field(d,'Quantity (optional)'),expiry=field(d,'Date on packaging (optional)','date');
+ d.append(el('p',ingredientText(name),'muted'),btn('Confirm received',()=>{
+  let idx=data.shopping.findIndex(x=>norm(x)===norm(name));
+  if(idx<0){toast('This item is no longer on the shopping list.');return}
+  let existing=data.pantry.find(p=>norm(p.name)===norm(name));
+  if(existing){
+   if(!confirm('This item is already in your pantry. Replace its quantity and date?'))return;
+   existing.qty=qty.value.trim();existing.expiry=expiry.value;
+  }else data.pantry.push(Kitchen.item({name,qty:qty.value.trim(),expiry:expiry.value}));
+  data.shopping.splice(idx,1);save();$('modal').close();render();toast('Moved to pantry');
+ },'primary'));
+}
+function renderPlan(v){
+ let days=Kitchen.weekDates(today(),planWeekOffset),bar=el('div',null,'week-toolbar');
+ v.append(el('span','MEAL PLANNER','eyebrow'),el('h2','Your week'));
+ let label=new Date(days[0]+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone:'UTC'})+' – '+new Date(days[6]+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+ bar.append(btn('Previous',()=>{planWeekOffset--;render()}),el('strong',label),btn('Next',()=>{planWeekOffset++;render()}),btn('This week',()=>{planWeekOffset=0;render()}));
+ v.append(bar,btn('Shopping for this week',()=>planShoppingPreview(days),'primary'));
+ let grid=el('div',null,'week-grid');
+ for(let day of days){
+  let card=el('article',null,'card day-card'+(day===today()?' current-day':''));
+  let date=new Date(day+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'});
+  card.append(el('span',day===today()?'TODAY':'MEAL DAY','eyebrow'),el('h3',date));
+  let r=recipeById(data.plan[day]);
+  if(r){
+   card.append(el('p',r.name,'day-meal'),btn('View',()=>recipeDetail(r),'primary'),btn('Change',()=>choosePlanRecipe(day)),btn('Remove',()=>{
+    if(confirm('Remove this planned meal?')){delete data.plan[day];save();render()}
+   }));
+  }else card.append(el('p','No meal planned','muted'),btn('Choose a meal',()=>choosePlanRecipe(day),'choice'));
+  grid.append(card);
+ }
+ v.append(grid);
+}
 // Rendering is reserved for explicit user actions or initial startup.
 function render(){
  refreshPending=false;
  let notice=$('view-update');if(notice&&!appUpdate)notice.style.visibility='hidden';
- $('hero').hidden=tab!=='discover';let list=ranked();$('stats').replaceChildren(...[[data.pantry.length,'pantry items'],[list.filter(r=>!r.catalog&&!r.missing.length).length,'ready meals'],[data.shopping.length,'shopping items']].map(([n,t])=>el('span',n+' '+t,'stat')));
+ $('hero').hidden=tab!=='discover'||pantryFocused||selectionMode||focusedDiscovery;$('home-shelf').hidden=$('hero').hidden;let list=ranked();$('stats').replaceChildren(...[[data.pantry.length,'pantry items'],[list.filter(r=>!r.catalog&&!r.missing.length).length,'ready meals'],[data.shopping.length,'shopping items']].map(([n,t])=>el('span',n+' '+t,'stat')));if(tab==='discover'&&!pantryFocused&&!selectionMode&&!focusedDiscovery)renderDashboard(list);
  document.querySelectorAll('#nav button').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});let v=$('view');v.replaceChildren();
  if(tab==='discover'||tab==='recipes'){
+ if(tab==='discover'&&(focusedDiscovery||pantryFocused||selectionMode))v.append(btn('← Kitchen dashboard',()=>go('discover'),'back-dashboard'));
  v.append(el('h2',tab==='discover'?'Find a meal':'Recipe collection'));if(tab==='discover'&&!data.pantry.length&&!selectionMode)v.append(el('p','Add pantry items or choose ingredients below to personalize your results.','muted'));if(tab==='discover')v.append(picker(),el('p',pantryFocused?'Matching your saved pantry'+(selected.length?' and selected extras':''):selectionMode?(includePantry?'Matching selected ingredients and saved pantry':'Matching selected ingredients only'):'Matching your saved pantry','muted'));if(tab==='recipes'&&data.hiddenRecipes.length)v.append(btn('Restore hidden recipes · '+data.hiddenRecipes.length,()=>{
   if(confirm('Restore all recipes hidden on this profile?')){data.hiddenRecipes=[];save();render()}
  }));if(tab==='discover')v.append(el('h2','Recipe matches'));if(tab==='recipes')v.append(btn('Favorites',()=>{favoritesOnly=!favoritesOnly;render()},favoritesOnly?'primary':''),btn('Add your recipe',()=>editRecipe()),btn('Import or paste recipes',()=>importRecipes(),'primary'));let f=el('div',null,'recipe-search'),s=el('input');
@@ -492,14 +632,15 @@ function render(){
   activeFilters.replaceChildren();
   for(let t of courseFilter)activeFilters.append(btn('Category: '+t+' ×',()=>{courseFilter.delete(t);updateCategoryButtons();draw()},'choice'));
   for(let t of cuisineFilter)activeFilters.append(btn('Cuisine: '+t+' ×',()=>{cuisineFilter.delete(t);draw()},'choice'));
-  if(courseFilter.size||cuisineFilter.size||ready||nearOnly||maxTime!==120){
+  if(soonOnly)activeFilters.append(btn('Use soon ×',()=>{soonOnly=false;draw()},'choice'));
+  if(courseFilter.size||cuisineFilter.size||ready||nearOnly||soonOnly||maxTime!==120){
    activeFilters.append(btn('Clear filters',()=>{
-    courseFilter.clear();cuisineFilter.clear();ready=false;nearOnly=false;readyButton.checked=false;nearButton.checked=false;
+    courseFilter.clear();cuisineFilter.clear();ready=false;nearOnly=false;soonOnly=false;readyButton.checked=false;nearButton.checked=false;
     if(maxTime!==120){maxTime=120;render();return}
     updateCategoryButtons();draw();
    }));
   }
-  filterButton.textContent=cuisineFilter.size?'Filters · '+cuisineFilter.size:'Filters';categoryMenu.textContent=courseFilter.size?'Categories · '+courseFilter.size:'All categories';let found=list.filter(r=>(tab!=='recipes'||!favoritesOnly||data.favorites.includes(String(r.id)))&&ChichaIntel.matchesFacets(facetMap.get(String(r.id)),courseFilter,cuisineFilter)&&(!pantryFocused||r.matched>0)&&(!selectionMode||r.selectionMatches>0||(includePantry&&r.matched>0))&&(!ready||!r.missing.length)&&(!nearOnly||r.missing.length<=2)&&(maxTime===120||(!r.catalog&&r.time&&r.time<=maxTime))&&Kitchen.search(recipeText(r),query));filtered=found;randomButton.disabled=!found.length;resultCount.textContent=found.length+' recipes';grid.replaceChildren(...found.slice(0,48).map(recipeCard));if(found.length>48){let offset=48;let more=btn('Show more · '+(found.length-offset)+' remaining',()=>{grid.append(...found.slice(offset,offset+48).map(recipeCard));offset+=48;if(offset>=found.length)more.remove();else more.textContent='Show more · '+(found.length-offset)+' remaining'});grid.append(more)}if(!found.length)grid.append(el('p','No matches. Check your pantry or adjust the filters.','empty'),btn('Browse all recipes',()=>{selectionMode=false;pantryFocused=false;selected=[];go('recipes')},'primary'))}
+  filterButton.textContent=cuisineFilter.size?'Filters · '+cuisineFilter.size:'Filters';categoryMenu.textContent=courseFilter.size?'Categories · '+courseFilter.size:'All categories';let found=list.filter(r=>(tab!=='recipes'||!favoritesOnly||data.favorites.includes(String(r.id)))&&ChichaIntel.matchesFacets(facetMap.get(String(r.id)),courseFilter,cuisineFilter)&&(!pantryFocused||r.matched>0)&&(!selectionMode||r.selectionMatches>0||(includePantry&&r.matched>0))&&(!soonOnly||r.soonItems.length>0)&&(!ready||(!r.catalog&&!!r.steps&&!r.missing.length))&&(!nearOnly||r.missing.length<=2)&&(maxTime===120||(!r.catalog&&r.time&&r.time<=maxTime))&&Kitchen.search(recipeText(r),query));filtered=found;randomButton.disabled=!found.length;resultCount.textContent=found.length+' recipes';grid.replaceChildren(...found.slice(0,48).map(recipeCard));if(found.length>48){let offset=48;let more=btn('Show more · '+(found.length-offset)+' remaining',()=>{grid.append(...found.slice(offset,offset+48).map(recipeCard));offset+=48;if(offset>=found.length)more.remove();else more.textContent='Show more · '+(found.length-offset)+' remaining'});grid.append(more)}if(!found.length)grid.append(el('p','No matches. Check your pantry or adjust the filters.','empty'),btn('Browse all recipes',()=>{selectionMode=false;pantryFocused=false;selected=[];go('recipes')},'primary'))}
  // Typing only updates a small suggestion list. The result grid stays in place
  // until the user explicitly searches, avoiding keyboard/scroll jumps on phones.
  let searchTimer,composing=false;
@@ -524,16 +665,43 @@ function render(){
  v.append(el('h2','Your pantry'));let f=el('form',null,'filters'),n=el('input'),q=el('input'),exp=el('input'),labels=el('input');labels.placeholder='Extra labels (optional)';n.placeholder='Ingredient / ماده غذایی';n.required=true;q.placeholder='Quantity';exp.type='date';exp.setAttribute('aria-label','Expiry date');let b=el('button','Add ingredient','primary');let hints=el('div',null,'suggestions');bindDraft(n,'pantry-name');bindDraft(q,'pantry-qty');bindDraft(exp,'pantry-expiry');bindDraft(labels,'pantry-labels');suggest(n,hints,name=>{draftValue(n,name)});f.append(n,q,exp,labels,b);f.onsubmit=e=>{e.preventDefault();let x=Kitchen.item({name:n.value,qty:q.value,expiry:exp.value,category:categoryFor(n.value),tags:[...new Set([...ChichaIntel.classify(n.value).tags,...labels.value.split(',').map(x=>x.trim()).filter(Boolean)])]});if(!x.name)return;let old=data.pantry.find(p=>norm(p.name)===norm(x.name));if(old)Object.assign(old,x);else data.pantry.push(x);
  if(!data.ingredients.some(i=>norm(i.name)===norm(x.name)))data.ingredients.push(x);
  clearDraft('pantry-name','pantry-qty','pantry-expiry','pantry-labels');save();render()};v.append(f,hints);
+ let pantrySearch=el('input'),pantryList=el('div',null,'inventory-grid'),pantryCards=[],pantryCount=el('p','','muted');
+ pantrySearch.placeholder='Search your pantry / جستجوی مواد';pantrySearch.setAttribute('aria-label','Search pantry');
+ bindDraft(pantrySearch,'pantry-search');
+ function filterPantry(){
+  let count=0;for(let [p,c] of pantryCards){
+   let visible=Kitchen.search([p.name,ingredientText(p.name),p.category,...(p.tags||[])].join(' '),pantrySearch.value);
+   c.hidden=!visible;if(visible)count++;
+  }
+  pantryCount.textContent=count+' of '+data.pantry.length+' pantry items';
+ }
+ pantrySearch.oninput=filterPantry;
+ v.append(pantrySearch,pantryCount,pantryList);
  data.pantry.forEach((p,i)=>{let c=el('div',null,'card line item');c.append(el('strong',ingredientText(p.name)+(p.qty?' · '+p.qty:'')),el('span',[p.category||categoryFor(p.name),...(p.tags||[])].filter((x,i,a)=>a.indexOf(x)===i).join(' · ')+(p.expiry?' · Use by '+p.expiry:''),'muted'),btn('Edit',()=>{let d=modal('Edit ingredient'),a=el('input'),q=el('input'),e=el('input'),tag=el('input'),tags=el('input');tags.placeholder='Labels, comma separated';tags.value=(p.tags||[]).join(', ');a.value=p.name;q.value=p.qty;e.type='date';e.value=p.expiry;tag.value=p.category||categoryFor(p.name);tag.setAttribute('aria-label','Category');d.append(a,q,e,tag,tags,btn('Save',()=>{if(!a.value.trim())return;let current=data.pantry.find(x=>norm(x.name)===norm(p.name));
  if(!current||JSON.stringify(current)!==JSON.stringify(p)){toast('Pantry changed during editing. Reopen this item before saving.');return}
- Object.assign(current,{name:a.value.trim(),qty:q.value,expiry:e.value,category:tag.value||categoryFor(a.value),tags:tags.value.split(',').map(x=>x.trim()).filter(Boolean)});save();$('modal').close();render()}))}),btn('Remove',()=>{data.pantry.splice(i,1);save();render()}));v.append(c)});
+ Object.assign(current,{name:a.value.trim(),qty:q.value,expiry:e.value,category:tag.value||categoryFor(a.value),tags:tags.value.split(',').map(x=>x.trim()).filter(Boolean)});save();$('modal').close();render()}))}),btn('Remove',()=>{data.pantry.splice(i,1);save();render()}));pantryList.append(c);pantryCards.push([p,c])});
+ filterPantry();
  let expired=data.pantry.filter(p=>p.expiry&&p.expiry<today()).length;if(expired)v.append(el('p',expired+' past-date items are excluded from matching. Check them before updating your pantry.','pill warn'));
  if(!data.pantry.length)v.append(el('p','Add ingredients above to build your pantry.','empty'));v.append(btn('Find meals',()=>{selected=[];useMyPantry()},'primary'));
  }else if(tab==='shop'){
  v.append(el('h2','Shopping list'));let f=el('form',null,'filters'),n=el('input');bindDraft(n,'shopping-name');n.placeholder='Add shopping item';n.required=true;f.append(n,el('button','Add'));f.onsubmit=e=>{e.preventDefault();if(n.value.trim()){addShop(n.value.trim());clearDraft('shopping-name')}render()};v.append(f);
- data.shopping.forEach((s,i)=>{let c=el('div',null,'card line item');c.append(el('span',s),btn('Move to pantry',()=>{if(!data.pantry.some(p=>norm(p.name)===norm(s)))data.pantry.push(Kitchen.item(s));data.shopping.splice(i,1);save();render()}),btn('Remove',()=>{data.shopping.splice(i,1);save();render()}));v.append(c)});
+ let groups=new Map();
+ for(let name of data.shopping){let category=categoryFor(name);if(!groups.has(category))groups.set(category,[]);groups.get(category).push(name)}
+ let shoppingGrid=el('div',null,'shopping-grid');
+ for(let [category,names] of [...groups].sort(([a],[b])=>a.localeCompare(b))){
+  let group=el('section',null,'card shopping-group');group.append(el('span',names.length+' ITEMS','eyebrow'),el('h3',category));
+  for(let name of names){
+   let row=el('div',null,'shopping-row');row.append(el('strong',ingredientText(name)),
+    btn('Mark received',()=>receiveShopping(name),'primary'),btn('Remove',()=>{
+     data.shopping=data.shopping.filter(x=>norm(x)!==norm(name));save();render();
+    }));group.append(row);
+  }
+  shoppingGrid.append(group);
+ }
+ if(!data.shopping.length)v.append(el('p','Your shopping list is empty. Add an item or build a list from your meal plan.','empty'));
+ v.append(shoppingGrid);
  }else if(tab==='plan'){
- v.append(el('h2','Meal plan'));for(let [date,id] of Object.entries(data.plan).sort()){let r=allRecipes().find(x=>String(x.id)===String(id)||String(x.id)==='starter-'+String(id));if(!r)continue;let c=el('div',null,'card line item');c.append(el('strong',date+' · '+r.name),btn('View',()=>recipeDetail(r)),btn('Remove',()=>{delete data.plan[date];save();render()}));v.append(c)}v.append(el('p','Open a recipe and choose Plan meal.','muted'),btn('Explore recipes',()=>go('recipes')));
+ renderPlan(v);
  }else{v.append(el('h2','Cooking history'));for(let c of [...data.cooked].reverse())v.append(el('p',(c.name||'Meal')+' · '+new Date(c.at).toLocaleDateString(),'card'));if(!data.cooked.length)v.append(el('p','Meals you mark cooked appear here.','empty'))}
 }
 $('nav').onclick=e=>{let b=e.target.closest('[data-tab]');if(b)go(b.dataset.tab)};

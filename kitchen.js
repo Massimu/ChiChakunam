@@ -116,5 +116,46 @@ function pickRandom(items,previousId=null,rng=Math.random){
  if(!pool.length)pool=items;
  return pool[Math.min(pool.length-1,Math.max(0,Math.floor(rng()*pool.length)))];
 }
-const api={pickRandom,reconcile,fold,search,norm,ingredientKeys,recommend,cookingInventory,applyCooking,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
+// Calendar dates are handled in UTC so daylight-saving changes cannot shift a day.
+function shiftDate(date,days){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
+ let d=new Date(date+'T00:00:00Z');
+ if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==date)return null;
+ d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);
+}
+function weekDates(date,offset=0){
+ let valid=shiftDate(date,0);if(!valid)return [];
+ let day=new Date(valid+'T00:00:00Z').getUTCDay(),start=shiftDate(valid,-((day+6)%7)+offset*7);
+ return Array.from({length:7},(_,i)=>shiftDate(start,i));
+}
+function expiringItems(pantry,date,days=3){
+ let end=shiftDate(date,days);if(!end)return [];
+ return pantry.filter(p=>p.expiry&&shiftDate(p.expiry,0)&&p.expiry>=date&&p.expiry<=end).sort((a,b)=>a.expiry.localeCompare(b.expiry));
+}
+function dailyPick(list,date){
+ let pool=list.filter(r=>!r.catalog&&String(r.steps||'').trim());
+ if(!pool.length)return null;
+ // Stable daily tie-breaking keeps the suggestion consistent on refresh.
+ function hash(id){let h=2166136261;for(let c of date+'|'+id)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0}
+ return [...pool].sort((a,b)=>Number(a.missing.length>0)-Number(b.missing.length>0)
+  ||Number(b.soonItems?.length>0)-Number(a.soonItems?.length>0)||Number(a.recentlyCooked)-Number(b.recentlyCooked)
+  ||b.coverage-a.coverage||a.missing.length-b.missing.length||hash(a.id)-hash(b.id))[0];
+}
+function plannedShopping(plan,recipes,pantry,dates,date){
+ let byId=new Map(recipes.map(r=>[String(r.id),r])),missing=new Map();
+ let stock=pantry.filter(p=>!p.expiry||p.expiry>=date);
+ for(let day of dates){
+  let id=String(plan[day]??''),r=byId.get(id)||byId.get('starter-'+id);
+  if(!r)continue;
+  for(let i of match(r,stock).missing){let k=norm(i);if(!missing.has(k))missing.set(k,i)}
+ }
+ return [...missing.values()];
+}
+// Split explicit method lines first, then sentences for compact cooking mode.
+function cookingSteps(method){
+ let lines=String(method||'').split(/\n+/).map(x=>x.replace(/^\s*(?:\d+[.)]|[-•])\s*/,'').trim()).filter(Boolean);
+ if(lines.length===1)lines=lines[0].split(/(?<=[.!?؟])\s+/).map(x=>x.trim()).filter(Boolean);
+ return lines.length?lines:['No method provided.'];
+}
+const api={cookingSteps,shiftDate,weekDates,expiringItems,dailyPick,plannedShopping,pickRandom,reconcile,fold,search,norm,ingredientKeys,recommend,cookingInventory,applyCooking,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
 })(globalThis);

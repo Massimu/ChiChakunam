@@ -2,6 +2,14 @@
 
 Responsive GitHub Pages kitchen companion with a public, offline-capable discovery catalog and private per-profile kitchen backups.
 
+## Kitchen dashboard and daily workflow
+
+The dashboard recommends a recipe using current pantry matches, recorded dates and recent cooking history. The daily pick is stable across refreshes. Explore cards open quick, Persian, sweet or pantry-ready collections. Random picks in the recipe browser continue to respect the active filters.
+
+The weekly planner supports changing weeks, choosing or replacing a meal, and previewing missing ingredients for the displayed week before adding them to shopping. Shopping is grouped by ingredient category. Mark an item received to record its quantity and packaging date in the pantry. Pantry search filters visible cards without replacing the input.
+
+Cooking mode shows the method one step at a time and opens the existing pantry review before recording a cooked meal. All changes use the existing encrypted profile and automatic sync. Matching uses ingredient names and does not calculate quantities or certify dietary suitability. The planner stores one meal per date.
+
 ## Getting started
 Enable Settings → Pages → Deploy from a branch → main / root. Open the site online once to cache the application and recipe collection. Browser storage can be evicted; keep the private repository and your recovery credentials accessible.
 
@@ -25,7 +33,7 @@ The app includes 87 curated bilingual food guides and 81 curated bilingual ingre
 - Curated guides are indicative original metadata. Private user content is never published automatically. A user can explicitly propose a recipe for public sharing; a maintainer can approve it with the approve-recipe issue label. The workflow validates and publishes approved recipes to the catalog. GitHub Actions and write permissions must be enabled, and Pages must rebuild after the commit. Review licensing and content before approval.
 
 ## Checks
-Run `node tests.cjs` and `node ui-test.cjs`. Real GitHub authentication and device installation require a live account and browser. 
+Run `node tests.cjs`, `node ui-test.cjs`, `node dashboard-test.cjs`, `node device-test.cjs`, `node intake-test.cjs` and `node audit-labels.cjs`. Real GitHub authentication and device installation require a live account and browser. 
 
 
 ## Ingredient intelligence and collections
