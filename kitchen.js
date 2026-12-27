@@ -84,7 +84,7 @@ function parseImport(raw,filename=''){let result={pantry:[],shopping:[],customRe
 let arr=Array.isArray(raw)?raw:raw?.recipes||raw?.ingredients||[];if(!Array.isArray(arr))throw Error('Unsupported JSON structure');let kind=/recipe|cuisine/i.test(filename)||arr.some(x=>x&&Array.isArray(x.ingredients))?'recipes':/pantry/i.test(filename)?'pantry':'ingredients';
 if(kind==='recipes')result.customRecipes=arr.map((r,i)=>recipe(r,'import-'+norm(r?.name||r?.title||i))).filter(Boolean);
 else result[kind]=mergeItems([],arr);return normalize(result)}
-function merge(a,b){let d=normalize(a),v=normalize(b);d.profileId=v.profileId||d.profileId;d.hiddenRecipes=[...new Set([...d.hiddenRecipes,...v.hiddenRecipes])];d.favorites=[...new Set([...d.favorites,...v.favorites])];d.notes=[...new Map([...d.notes,...v.notes].map(n=>[n.name+'|'+n.text,n])).values()];d.pantry=mergeItems(d.pantry,v.pantry);d.ingredients=mergeItems(d.ingredients,v.ingredients);d.shopping=[...new Set([...d.shopping,...v.shopping])];let m=new Map([...d.customRecipes,...v.customRecipes].map(r=>[norm(r.name),r]));d.customRecipes=[...m.values()];d.plan={...d.plan,...v.plan};d.cooked=[...new Map([...d.cooked,...v.cooked].map(c=>[JSON.stringify(c),c])).values()];return d}
+function merge(a,b){let d=normalize(a),v=normalize(b);d.profileId=v.profileId||d.profileId;d.hiddenRecipes=[...new Set([...d.hiddenRecipes,...v.hiddenRecipes])];d.favorites=[...new Set([...d.favorites,...v.favorites])];d.notes=[...new Map([...d.notes,...v.notes].map(n=>[noteKey(n),n])).values()];d.pantry=mergeItems(d.pantry,v.pantry);d.ingredients=mergeItems(d.ingredients,v.ingredients);d.shopping=[...new Set([...d.shopping,...v.shopping])];let m=new Map([...d.customRecipes,...v.customRecipes].map(r=>[norm(r.name),r]));d.customRecipes=[...m.values()];d.plan={...d.plan,...v.plan};d.cooked=[...new Map([...d.cooked,...v.cooked].map(c=>[JSON.stringify(c),c])).values()];return d}
 // Three-way merge retains deletions made since the last successful sync.
 function reconcile(base,local,remote){
  let b=normalize(base),l=normalize(local),r=normalize(remote),out=normalize(l);
@@ -103,7 +103,7 @@ function reconcile(base,local,remote){
  out.customRecipes=combine(b.customRecipes,l.customRecipes,r.customRecipes,x=>String(x.id));
  out.shopping=combine(b.shopping,l.shopping,r.shopping,norm);
  out.cooked=combine(b.cooked,l.cooked,r.cooked,x=>JSON.stringify(x));
- out.notes=combine(b.notes,l.notes,r.notes,x=>x.name+'|'+x.text);
+ out.notes=combine(b.notes,l.notes,r.notes,noteKey);
  let entries=o=>Object.entries(o.plan);
  out.plan=Object.fromEntries(combine(entries(b),entries(l),entries(r),x=>x[0]));
  // Plan entries are pairs, so convert the merged pairs to an object.
@@ -157,5 +157,27 @@ function cookingSteps(method){
  if(lines.length===1)lines=lines[0].split(/(?<=[.!?؟])\s+/).map(x=>x.trim()).filter(Boolean);
  return lines.length?lines:['No method provided.'];
 }
-const api={cookingSteps,shiftDate,weekDates,expiringItems,dailyPick,plannedShopping,pickRandom,reconcile,fold,search,norm,ingredientKeys,recommend,cookingInventory,applyCooking,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
+// Source links are displayed as external navigation, never as executable URLs.
+function safeUrl(value){
+ try{let u=new URL(String(value||''));return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null}
+ catch{return null}
+}
+function noteKey(n){return String(n.name||'').startsWith('recipe:')?String(n.name):String(n.name)+'|'+String(n.text)}
+// Suggest only empty future days. Existing plans are never replaced.
+function suggestWeek(list,dates,plan,today,notes=[],seed=0){
+ let used=new Set(dates.filter(day=>plan[day]).map(day=>String(plan[day]))),types=new Map(),ratings=new Map(notes.filter(n=>String(n.name||'').startsWith('recipe:')).map(n=>[n.name.slice(7),Number(n.rating)||0]));
+ for(let day of dates){let r=list.find(x=>String(x.id)===String(plan[day]));if(r)types.set(r.type,(types.get(r.type)||0)+1)}
+ let proposed={};
+ function tie(id,day){let h=2166136261;for(let c of String(seed)+'|'+day+'|'+id)h=Math.imul(h^c.charCodeAt(0),16777619);return (h>>>0)/4294967296}
+ for(let day of dates){
+  if(day<today||plan[day])continue;
+  let candidates=list.filter(r=>!r.catalog&&r.steps&&!used.has(String(r.id)));
+  if(!candidates.length)break;
+  function score(r){return (r.coverage||0)*100-(r.missing?.length||0)*2+(r.soonItems?.length?8:0)-(r.recentlyCooked?18:0)+(ratings.get(String(r.id))||0)*3-(types.get(r.type)||0)*10+tie(r.id,day)*4}
+  let best=candidates.reduce((a,b)=>score(b)>score(a)?b:a);
+  proposed[day]=best.id;used.add(String(best.id));types.set(best.type,(types.get(best.type)||0)+1);
+ }
+ return proposed;
+}
+const api={safeUrl,noteKey,suggestWeek,cookingSteps,shiftDate,weekDates,expiringItems,dailyPick,plannedShopping,pickRandom,reconcile,fold,search,norm,ingredientKeys,recommend,cookingInventory,applyCooking,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
 })(globalThis);

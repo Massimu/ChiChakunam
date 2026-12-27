@@ -7,7 +7,7 @@ class Element{
  showModal(){this.open=true} close(){this.open=false}
 }
 const ids=new Map(),storage=new Map(),doc={getElementById(id){if(!ids.has(id))ids.set(id,new Element(id));return ids.get(id)},createElement:t=>new Element(t),createTextNode:t=>t,querySelectorAll:()=>[],addEventListener(){}};
-const ctx=vm.createContext({document:doc,localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},navigator:{onLine:true},fetch:async()=>({ok:true,json:async()=>[]}),addEventListener(){},setInterval(){},setTimeout(){},clearTimeout(){},console,crypto:require('node:crypto').webcrypto,TextEncoder,TextDecoder,atob,btoa});
+const ctx=vm.createContext({document:doc,localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},navigator:{onLine:true},fetch:async()=>({ok:true,json:async()=>[]}),addEventListener(){},setInterval(){},setTimeout(){},clearTimeout(){},console,crypto:require('node:crypto').webcrypto,TextEncoder,TextDecoder,URL,atob,btoa});
 function run(s){return vm.runInContext(s,ctx)}
 function findDraft(node,key){if(!node||typeof node!=='object')return null;if(node.dataset?.draft===key)return node;for(let c of node.children||[]){let found=findDraft(c,key);if(found)return found}return null}
 (async()=>{
@@ -44,6 +44,15 @@ function findDraft(node,key){if(!node||typeof node!=='object')return null;if(nod
  run("testToggle.onclick()");assert.equal(run('testToggle.checked'),false);
  run("var testGroup=optionButtons([['a','A'],['b','B']],'a');testGroup.node.children[1].onclick()");
  assert.equal(run('testGroup.value'),'b');
+ run("recipeDetail({id:'test',name:'Rice',type:'Persian',ingredients:['Rice'],steps:'Cook.',source:{url:'https://example.org/recipe',history:'https://example.org/history',credit:'Author',license:'CC BY-SA 4.0'}})");
+ assert.ok(ids.get('dialog').children.length>=7);
+ run("editRecipeNote({id:'test',name:'Rice'})");
+ assert.ok(ids.get('dialog').children.length>=6);
+ run("shoppingPreview(['Rice','Egg'],'Shopping')");
+ assert.ok(ids.get('dialog').children.length>=4);
+ run("suggestPlan(Kitchen.weekDates(today()))");
+ assert.ok(ids.get('dialog').children.length>=4);
+ console.log('Recipe sources, notes, shopping preview and plan suggestions rendered');
  console.log('Pantry and selected ingredients match together');
  console.log('Background updates preserve DOM and drafts across navigation');
 })().catch(e=>{console.error(e);process.exitCode=1});

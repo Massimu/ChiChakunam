@@ -282,3 +282,16 @@ dialog h2{font-family:Georgia,serif;font-weight:500}
  .shelf-card strong{font-size:21px}
 }
 .back-dashboard{margin:8px 0 0;background:transparent;border-color:transparent;color:var(--green);padding-left:0}
+.source-panel{display:grid;gap:8px;padding:14px;background:#e8eddf;border:1px solid var(--line);border-radius:16px;margin:10px 0}
+.source-link{display:block;color:var(--deep);font-weight:650;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.plan-preview{display:grid;gap:8px;max-height:45vh;overflow:auto}
+.plan-preview .card{padding:12px}
+.history-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:12px;margin-top:14px}
+.history-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.history-card h3{font:500 24px/1.2 Georgia,serif}
+.recipe-detail>h2{font:500 clamp(30px,5vw,46px)/1.08 Georgia,serif;letter-spacing:-.045em}
+.detail-badges,.detail-primary{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:12px 0}
+.detail-primary{padding:10px 0;border-block:1px solid var(--line)}
+.ingredient-rows{display:grid;margin:10px 0 18px}
+.ingredient-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ingredient-row p{margin:2px 0}

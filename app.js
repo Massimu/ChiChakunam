@@ -166,10 +166,62 @@ function picker(){
 }
 
 function addShop(s){if(!data.shopping.some(x=>norm(x)===norm(s)))data.shopping.push(s);save()}
-function recipeDetail(r){r=Kitchen.rank([r],available())[0];let d=modal(r.name);let p=new Set(available().map(i=>norm(i.name)));if(r.fa)d.append(el('p',r.fa,'persian'));let facets=ChichaIntel.recipeFacets(r);d.append(el('p',facets.courses.join(' · '),'muted'));d.append(el('p',ChichaIntel.recipeFacets(r).cuisines.filter(x=>x!=='Unspecified').join(' · ')+(r.catalog?' · Ingredient guide':r.time?' · '+r.time+' min':''),'muted'),el('h3','Ingredients'));for(let [idx,i] of r.ingredients.entries())d.append(el('span',(Kitchen.ingredientKeys(i).some(k=>p.has(k))?'In pantry · ':'Needed · ')+ingredientText(i)+(r.amounts?.[idx]?' · '+r.amounts[idx]:''),Kitchen.ingredientKeys(i).some(k=>p.has(k))?'pill':'pill warn'));
+function externalLink(label,value){
+ let url=Kitchen.safeUrl(value);if(!url)return null;
+ let a=el('a',label,'source-link');a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;
+}
+function sourcePanel(d,r){
+ let links=el('section',null,'source-panel'),seen=new Set();
+ function add(label,value){
+  let url=Kitchen.safeUrl(value);if(!url||seen.has(url))return;
+  seen.add(url);links.append(externalLink(label,url));
+ }
+ add('Recipe reference ↗',r.reference);
+ if(r.source){
+  add('Read original source ↗',r.source.url);
+  add('Source revision history ↗',r.source.history);
+  if(r.source.credit)links.append(el('p',r.source.credit,'muted'));
+  if(r.source.license==='CC BY-SA 4.0')add('CC BY-SA 4.0 license ↗','https://creativecommons.org/licenses/by-sa/4.0/');
+  else if(r.source.license)links.append(el('p',r.source.license,'muted'));
+  if(r.source.translated)links.append(el('p','English machine translation · adapted for display','muted'));
+ }
+ if(links.children.length)d.append(el('h3','Sources & attribution'),links);
+}
+function recipeNote(r){return data.notes.find(n=>n.name==='recipe:'+String(r.id))}
+function editRecipeNote(r){
+ let old=recipeNote(r),d=modal('Your notes · '+r.name),text=el('textarea');
+ text.rows=5;text.placeholder='What worked, substitutions, or changes for next time';text.value=old?.text||'';
+ let rating=optionButtons([['0','No rating'],...[1,2,3,4,5].map(n=>[String(n),n+' / 5'])],old?.rating||0);
+ d.append(el('p','Private to your profile and included in your encrypted sync.','muted'),el('h3','Rating'),rating.node,el('h3','Cooking notes'),text,
+  btn('Save notes',()=>{
+   let name='recipe:'+String(r.id),value=text.value.trim(),score=Number(rating.value);
+   data.notes=data.notes.filter(n=>n.name!==name);
+   if(value||score)data.notes.push({name,text:value,rating:score});
+   save();$('modal').close();render();toast('Recipe notes saved');
+  },'primary'));
+}
+function recipeDetail(r){
+ r=Kitchen.rank([r],currentPantry())[0];let d=modal(r.name);d.className='recipe-detail';
+ let p=new Set(currentPantry().map(i=>norm(i.name))),facets=ChichaIntel.recipeFacets(r);
+ if(r.fa)d.append(el('p',r.fa,'persian'));
+ let badges=el('div',null,'detail-badges');
+ for(let label of [...facets.courses,...facets.cuisines.filter(x=>x!=='Unspecified'),...(r.catalog?['Ingredient guide']:r.time?[r.time+' min']:[])])
+  badges.append(el('span',label,'pill'));
+ d.append(badges);
+ let primary=el('div',null,'detail-primary');
+ primary.append(btn('Cook this dish',()=>cookDish(r),'primary'),btn('Plan meal',()=>planRecipe(r)),btn('Your notes',()=>editRecipeNote(r)));
+ d.append(primary,el('h3','Ingredients'));
+ let rows=el('div',null,'ingredient-rows');
+ for(let [idx,i] of r.ingredients.entries()){
+  let inPantry=Kitchen.ingredientKeys(i).some(k=>p.has(k)),row=el('div',null,'ingredient-row'),name=el('div');
+  name.append(el('strong',ingredientText(i)));
+  if(r.amounts?.[idx])name.append(el('p',r.amounts[idx],'muted'));
+  row.append(name,el('span',inPantry?'In pantry':'Needed',inPantry?'pill':'pill warn'));rows.append(row);
+ }
+ d.append(rows);
  let related=el('div',null,'actions');
  for(let t of ChichaIntel.foodTags(r).filter(x=>ChichaIntel.courseNames.includes(x)))related.append(btn('Explore '+t,()=>{
-  $('modal').close();selectionMode=false;selected=[];go('discover');courseFilter.add(t);render();
+  $('modal').close();selectionMode=false;selected=[];go('discover');focusedDiscovery=true;courseFilter.add(t);render();
  },'pill'));
  if(related.children.length)d.append(related);
  let explore=el('div',null,'actions');explore.append(el('small','Explore recipes by ingredient','muted'));
@@ -177,12 +229,9 @@ function recipeDetail(r){r=Kitchen.rank([r],available())[0];let d=modal(r.name);
   $('modal').close();selected=[ingredient];selectionMode=true;pantryFocused=false;includePantry=true;go('discover',true);
  },'pill'));
  d.append(explore);
- if(/^https?:\/\//i.test(r.reference||'')){
-  let ref=el('a','Original recipe source');ref.href=r.reference;ref.target='_blank';ref.rel='noopener noreferrer';d.append(ref);
- }
- if(r.source){let a=el('a','Source & attribution · '+r.source.credit);if(/^https:\/\//i.test(r.source.url||''))a.href=r.source.url;a.target='_blank';a.rel='noopener noreferrer';d.append(a,el('p','CC BY-SA 4.0 · English machine translation','muted'))}
+ sourcePanel(d,r);
  d.append(el('h3','Method'));let method=el('p',r.steps||(r.catalog?'Ingredient guide only. Add your own tested method.':'No instructions provided.'));d.append(method);if(r.faSteps){let fa=false;d.append(btn('فارسی / English',()=>{fa=!fa;method.textContent=fa?r.faSteps:r.steps;method.className=fa?'persian':''},'pill'))}let actions=el('div',null,'actions');
- actions.append(btn('Add missing to shopping',()=>{r.missing.forEach(addShop);toast('Shopping list updated')}),btn('Plan meal',()=>planRecipe(r)),btn('Cook this dish',()=>cookDish(r),'primary'));actions.append(btn(data.favorites.includes(String(r.id))?'Remove favorite':'Save favorite',()=>{let id=String(r.id);data.favorites=data.favorites.includes(id)?data.favorites.filter(x=>x!==id):[...data.favorites,id];save();$('modal').close();render()}));
+ actions.append(btn('Review shopping needs',()=>shoppingPreview(r.missing,'Shopping for '+r.name)));actions.append(btn(data.favorites.includes(String(r.id))?'Remove favorite':'Save favorite',()=>{let id=String(r.id);data.favorites=data.favorites.includes(id)?data.favorites.filter(x=>x!==id):[...data.favorites,id];save();$('modal').close();render()}));
  let isPrivate=data.customRecipes.some(x=>String(x.id)===String(r.id));
  actions.append(btn('Edit or complete recipe',()=>editRecipe(r)),btn('Propose to public catalog',()=>proposeRecipe(r)));
  actions.append(btn(isPrivate?'Remove private recipe or edit':'Hide from my recipes',()=>{
@@ -377,6 +426,7 @@ function recipeCard(r){
  let status=r.missing.length?r.missing.length+' ingredients needed':r.catalog?'Ingredients matched':'Ready to cook';
  if(!available().length)status='Add pantry items to match';
  body.append(el('p',status,r.missing.length?'match-note':'match-ready'));
+ let note=recipeNote(r);if(note?.rating)body.append(el('span','Your rating · '+note.rating+'/5','pill'));
  if(r.soonItems?.length)body.append(el('p','Use soon: '+r.soonItems.map(ingredientText).join(', '),'muted'));
  let actions=el('div',null,'recipe-actions'),id=String(r.id);
  let favorite=btn(data.favorites.includes(id)?'Saved':'Save',()=>{
@@ -488,19 +538,26 @@ function choosePlanRecipe(day){
  }
  input.oninput=draw;d.append(el('p',day,'muted'),input,results);draw();
 }
-function planShoppingPreview(days){
- let missing=Kitchen.plannedShopping(data.plan,allRecipes(),data.pantry,days,today());
- let existing=new Set(data.shopping.map(norm)),add=missing.filter(i=>!existing.has(norm(i)));
- let d=modal('Shopping for this week');
- d.append(el('p','Ingredients missing from your current pantry for the displayed week. Quantities are not combined.','muted'));
- if(!missing.length)d.append(el('p','No missing ingredients found.','empty'));
- for(let i of missing)d.append(el('p',ingredientText(i)+(existing.has(norm(i))?' · Already on list':''),'pill'));
- let b=btn('Add '+add.length+' to shopping',()=>{
-  // Recheck the latest list before adding, including changes from sync.
+function shoppingPreview(missing,title){
+ let existing=new Set(data.shopping.map(norm)),items=[...new Map(missing.map(i=>[norm(i),i])).values()];
+ let chosen=new Set(items.filter(i=>!existing.has(norm(i))).map(norm)),d=modal(title);
+ d.append(el('p','Choose the ingredients to add. Quantities are not combined.','muted'));
+ let group=el('div',null,'actions choice-grid'),add=btn('',()=>{
   let seen=new Set(data.shopping.map(norm));
-  for(let i of add)if(!seen.has(norm(i))){data.shopping.push(i);seen.add(norm(i))}
+  for(let i of items)if(chosen.has(norm(i))&&!seen.has(norm(i))){data.shopping.push(i);seen.add(norm(i))}
   save();$('modal').close();toast('Shopping list updated');if(tab==='shop')render();
- },'primary');b.disabled=!add.length;d.append(b);
+ },'primary');
+ function update(){add.textContent='Add '+chosen.size+' to shopping';add.disabled=!chosen.size}
+ for(let i of items){
+  let key=norm(i);
+  if(existing.has(key)){group.append(el('span',ingredientText(i)+' · Already listed','pill'));continue}
+  group.append(choiceButton(ingredientText(i),true,on=>{on?chosen.add(key):chosen.delete(key);update()}));
+ }
+ if(!items.length)d.append(el('p','No missing ingredients found.','empty'));
+ d.append(group,add);update();
+}
+function planShoppingPreview(days){
+ shoppingPreview(Kitchen.plannedShopping(data.plan,allRecipes(),currentPantry(),days,today()),'Shopping for this week');
 }
 // Receiving a shopping item records the actual quantity and date, if known.
 function receiveShopping(name){
@@ -516,12 +573,37 @@ function receiveShopping(name){
   data.shopping.splice(idx,1);save();$('modal').close();render();toast('Moved to pantry');
  },'primary'));
 }
+// Preview a varied plan before making any changes to the saved calendar.
+function suggestPlan(days){
+ let seed=0,proposed={},list=Kitchen.recommend(allRecipes(),currentPantry(),data.cooked,today());
+ let d=modal('Suggest meals for this week'),preview=el('div',null,'plan-preview');
+ function draw(){
+  proposed=Kitchen.suggestWeek(list,days,data.plan,today(),data.notes,seed);
+  preview.replaceChildren();
+  for(let [day,id] of Object.entries(proposed)){
+   let r=list.find(x=>String(x.id)===String(id));
+   let row=el('div',null,'card');row.append(el('span',day,'eyebrow'),el('h3',r?.name||'Recipe'));
+   if(r)row.append(el('p',r.missing.length?r.missing.length+' ingredients missing':'Matches your pantry','muted'));
+   preview.append(row);
+  }
+  if(!Object.keys(proposed).length)preview.append(el('p','No empty upcoming days in this week.','empty'));
+  apply.disabled=!Object.keys(proposed).length;
+ }
+ let apply=btn('Save suggested meals',()=>{
+  let entries=Object.entries(proposed);
+  if(entries.some(([day])=>data.plan[day])){toast('The plan changed. Generate suggestions again.');draw();return}
+  for(let [day,id] of entries)data.plan[day]=id;
+  save();$('modal').close();render();toast('Meal plan updated');
+ },'primary');
+ d.append(el('p','Suggestions use pantry matches, recent meals, your ratings and variety. Existing meals stay unchanged.','muted'),
+  preview,btn('Try different suggestions',()=>{seed++;draw()}),apply);draw();
+}
 function renderPlan(v){
  let days=Kitchen.weekDates(today(),planWeekOffset),bar=el('div',null,'week-toolbar');
  v.append(el('span','MEAL PLANNER','eyebrow'),el('h2','Your week'));
  let label=new Date(days[0]+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone:'UTC'})+' – '+new Date(days[6]+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
  bar.append(btn('Previous',()=>{planWeekOffset--;render()}),el('strong',label),btn('Next',()=>{planWeekOffset++;render()}),btn('This week',()=>{planWeekOffset=0;render()}));
- v.append(bar,btn('Shopping for this week',()=>planShoppingPreview(days),'primary'));
+ v.append(bar,btn('Shopping for this week',()=>planShoppingPreview(days),'primary'),btn('Suggest empty days',()=>suggestPlan(days),'choice'));
  let grid=el('div',null,'week-grid');
  for(let day of days){
   let card=el('article',null,'card day-card'+(day===today()?' current-day':''));
@@ -536,6 +618,33 @@ function renderPlan(v){
   grid.append(card);
  }
  v.append(grid);
+}
+function renderHistory(v){
+ let entries=[...data.cooked].sort((a,b)=>Number(b.at)-Number(a.at)),weekAgo=Date.now()-7*86400000;
+ v.append(el('span','KITCHEN ACTIVITY','eyebrow'),el('h2','Cooking history'));
+ let summary=el('div',null,'actions');
+ for(let [n,label] of [[entries.length,'Meals cooked'],[entries.filter(c=>Number(c.at)>=weekAgo).length,'Last 7 days'],[new Set(entries.map(c=>String(c.id))).size,'Different dishes']])
+  summary.append(el('span',n+' · '+label,'stat'));
+ v.append(summary);
+ if(!entries.length){v.append(el('p','Meals you mark cooked appear here.','empty'));return}
+ let search=el('input'),grid=el('div',null,'history-grid'),cards=[];
+ search.placeholder='Search cooked dishes';search.setAttribute('aria-label','Search cooking history');
+ for(let c of entries){
+  let card=el('article',null,'card history-card'),r=recipeById(c.id),date=new Date(Number(c.at));
+  card.append(el('span',Number.isFinite(date.getTime())?date.toLocaleDateString(undefined,{dateStyle:'medium'}):'Date unavailable','eyebrow'),
+   el('h3',c.name||r?.name||'Meal'));
+  if(r){
+   card.append(btn('View recipe',()=>recipeDetail(r),'primary'));
+   let note=recipeNote(r);if(note?.rating)card.append(el('span','Your rating · '+note.rating+'/5','pill'));
+  }
+  card.append(btn('Remove history entry',()=>{
+   if(!confirm('Remove this history entry? Pantry quantities will not change.'))return;
+   let index=data.cooked.indexOf(c);if(index>=0){data.cooked.splice(index,1);save();render()}
+  }));
+  cards.push([c,card]);grid.append(card);
+ }
+ search.oninput=()=>{for(let [c,card] of cards)card.hidden=!Kitchen.search(c.name||'',search.value)};
+ v.append(search,grid);
 }
 // Rendering is reserved for explicit user actions or initial startup.
 function render(){
@@ -702,7 +811,7 @@ function render(){
  v.append(shoppingGrid);
  }else if(tab==='plan'){
  renderPlan(v);
- }else{v.append(el('h2','Cooking history'));for(let c of [...data.cooked].reverse())v.append(el('p',(c.name||'Meal')+' · '+new Date(c.at).toLocaleDateString(),'card'));if(!data.cooked.length)v.append(el('p','Meals you mark cooked appear here.','empty'))}
+ }else{renderHistory(v)}
 }
 $('nav').onclick=e=>{let b=e.target.closest('[data-tab]');if(b)go(b.dataset.tab)};
 function download(name,obj){let a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}

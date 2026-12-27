@@ -1,0 +1,12 @@
+{
+  "checked_at_utc": "2026-12-27T21:06:41.225339+00:00",
+  "method": "Wikimedia Action API query prop=info inprop=url by history curid; compared normalized fullurl to source URL",
+  "verified_page_metadata": 1551,
+  "mismatches": 0,
+  "by_host": {
+    "pl.wikibooks.org": 913,
+    "pl.wikisource.org": 638
+  },
+  "source_metadata_sha256": "2120603ccb3fde6c017e0dc5f4c07f9c5a9518b0fef553a9b710565dd4933ce",
+  "limitations": "Checks page existence and URL identity at audit time, not recipe translation accuracy or future availability."
+}

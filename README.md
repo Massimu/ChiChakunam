@@ -10,6 +10,14 @@ The weekly planner supports changing weeks, choosing or replacing a meal, and pr
 
 Cooking mode shows the method one step at a time and opens the existing pantry review before recording a cooked meal. All changes use the existing encrypted profile and automatic sync. Matching uses ingredient names and does not calculate quantities or certify dietary suitability. The planner stores one meal per date.
 
+## Recipe sources and planning
+
+Recipe details show source, revision history and license links separately. The public catalog's Wikimedia source URLs were checked against their page IDs using the Wikimedia API. The audit result is in `source-link-audit.json`. This verifies page identity at the time of the check. It does not validate translations or guarantee future availability.
+
+Run `python3 scripts/audit-source-links.py` for local metadata checks or add `--live` to query Wikimedia again. Live checks can take several minutes due to rate limiting.
+
+Use **Plan → Suggest empty days** to preview a varied week based on pantry matches, cooking history and private ratings. Existing plans are left unchanged. Recipe notes and ratings sync with the private profile. Shopping previews allow selecting individual missing ingredients before adding them. History can be searched and individual entries removed without changing pantry quantities.
+
 ## Getting started
 Enable Settings → Pages → Deploy from a branch → main / root. Open the site online once to cache the application and recipe collection. Browser storage can be evicted; keep the private repository and your recovery credentials accessible.
 
