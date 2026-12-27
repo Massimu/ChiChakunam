@@ -109,5 +109,12 @@ function reconcile(base,local,remote){
  // Plan entries are pairs, so convert the merged pairs to an object.
  out.profileId=r.profileId||l.profileId;return out;
 }
-const api={reconcile,fold,search,norm,ingredientKeys,recommend,cookingInventory,applyCooking,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
+// Avoid consecutive repeats whenever the filtered list contains another recipe.
+function pickRandom(items,previousId=null,rng=Math.random){
+ if(!items.length)return null;
+ let pool=items.filter(r=>String(r.id)!==String(previousId));
+ if(!pool.length)pool=items;
+ return pool[Math.min(pool.length-1,Math.max(0,Math.floor(rng()*pool.length)))];
+}
+const api={pickRandom,reconcile,fold,search,norm,ingredientKeys,recommend,cookingInventory,applyCooking,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
 })(globalThis);

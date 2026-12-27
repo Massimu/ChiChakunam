@@ -67,6 +67,8 @@ input{flex:1}
 .category-strip{display:flex;gap:7px;overflow-x:auto;padding:3px 0 9px;scrollbar-width:thin}
 .category-strip button{flex:none}
 .quick-filters{margin:6px 0}
+.active-filters:empty{display:none}
+.active-filters button{font-size:13px;min-height:36px;padding:6px 10px}
 .result-count{color:var(--muted);font-size:14px;font-weight:650;margin-top:12px}
 .recipe{padding:0;display:flex;flex-direction:column;overflow:hidden}
 .recipe-art{display:block;width:100%;height:145px;object-fit:cover}

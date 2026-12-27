@@ -59,3 +59,24 @@ The main catalog includes 65 additional original English and Persian home recipe
 Open Recipes → Add your recipe for a manual entry, or Import or paste recipes to review text or a file. Plain text works best with a title followed by Ingredients and Instructions headings (Persian headings are supported). JSON supports recipe records and schema.org Recipe objects, including graphs and HowToStep instructions. CSV supports name, ingredients and steps columns; quote fields containing commas. Files are limited to 1 MB and structured imports to 50 recipes.
 
 Review each imported recipe before saving. The editor suggests food and ingredient labels, supports custom labels and optional source links, and warns about similar titles. Automatic labels can be switched off. Imported recipes are saved to the active private profile through its existing backup flow. They do not publish to the public catalog. URL fetching, image OCR and automatic translation are unavailable.
+
+## Recipe labels and discovery
+The catalog separates dish categories from cuisines and ingredient groups. Multiple
+categories or cuisines can be selected. Matches use OR within each group and AND
+between groups, together with the pantry, search, time and availability filters.
+Surprise me picks from the filtered results and avoids an immediate repeat when
+more than one recipe matches.
+
+The 32 new bilingual Persian home adaptations include regional stews, rice dishes,
+soups, appetizers and sweets. Culinary background was checked against Encyclopaedia
+Iranica's [Gilan cooking](https://www.iranicaonline.org/articles/gilan-xxi-cooking/),
+[Āš in modern Iran](https://www.iranicaonline.org/articles/as-2/as/), and
+[rice in cooking](https://www.iranicaonline.org/articles/berenj-rice/berenj-rice-iii-in-cooking/).
+Methods are original home adaptations and have not been independently kitchen-tested.
+
+Some imported recipes have incomplete cuisine metadata. These appear under
+Unspecified. Uncategorized is available for records without a reliable course.
+Dietary claims from source tags are not treated as verified dietary or allergy
+certifications. Run `node audit-labels.cjs` to check catalog structure, filter
+behavior and random selection. The checks cannot establish the culinary accuracy
+of every imported recipe.

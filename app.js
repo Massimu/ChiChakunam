@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const key='chicha-kitchen';let legacy=null;try{let raw=localStorage.getItem(key);if(raw)legacy=Kitchen.normalize(JSON.parse(raw))}catch{}
 let data=Kitchen.blank(),session=null,connection=null,syncTimer=null,syncBusy=false,syncAgain=false,lastSynced=null,baseline=null,saveQueue=Promise.resolve(),retryDelay=15000,firstDirtyAt=0,syncMessage='Sign in to sync',syncKind='locked',syncStamp=null;
-let course='All',includePantry=true,pantryFocused=false,nearOnly=false,refreshPending=false,appUpdate=false,sortMode='Best match';let favoritesOnly=false;let tab='discover',query='',cuisine='All',ready=false,maxTime=120,toastTimer,selected=[],selectionMode=false;
+let courseFilter=new Set(),cuisineFilter=new Set(),lastRandomId=null,includePantry=true,pantryFocused=false,nearOnly=false,refreshPending=false,appUpdate=false,sortMode='Best match';let favoritesOnly=false;let tab='discover',query='',ready=false,maxTime=120,toastTimer,selected=[],selectionMode=false;
 const norm=Kitchen.norm;
 function el(tag,txt,cls){let n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n}
 function btn(txt,fn,cls){let b=el('button',txt,cls);b.type='button';b.onclick=fn;return b}
@@ -87,8 +87,8 @@ setInterval(()=>syncKitchen(),300000);
 function toast(s){$('toast').textContent=s;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',2800)}
 function modal(title){let d=$('dialog');d.className='';d.replaceChildren(el('h2',title));if(!$('modal').open)$('modal').showModal();return d}
 $('close').onclick=()=>$('modal').close();
-let importedCatalog=[],communityCatalog=[];const base=[...ChichaBakery,...ChichaHome,...ChichaCollection,...ChichaExtra,...ChichaCatalog.recipes,...starterRecipes.map(r=>({...r,id:'starter-'+r.id}))];
-function allRecipes(){let m=new Map();for(let r of [...base,...importedCatalog,...communityCatalog,...data.customRecipes])m.set(String(r.id),{...m.get(String(r.id)),...r});return [...m.values()].filter(r=>!data.hiddenRecipes.includes(String(r.id)))}
+let importedCatalog=[],communityCatalog=[];const base=[...ChichaPersian,...ChichaBakery,...ChichaHome,...ChichaCollection,...ChichaExtra,...ChichaCatalog.recipes,...starterRecipes.map(r=>({...r,id:'starter-'+r.id}))];
+function allRecipes(){let m=new Map();for(let r of [...base,...importedCatalog,...communityCatalog,...data.customRecipes])m.set(String(r.id),{...m.get(String(r.id)),...r,...(r.steps?{catalog:false}:{})});return [...m.values()].filter(r=>!data.hiddenRecipes.includes(String(r.id)))}
 function today(){let d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 function available(){let pantry=data.pantry.filter(p=>!p.expiry||p.expiry>=today());return selectionMode?[...selected.map(Kitchen.item),...(includePantry?pantry:[])]:pantry}
 function ranked(){return Kitchen.recommend(allRecipes(),available(),data.cooked,today(),sortMode).map(r=>({...r,selectionMatches:selectionMode?Kitchen.rank([r],selected.map(Kitchen.item))[0].matched:0,searchText:recipeText(r)}))}
@@ -126,7 +126,7 @@ function currentPantry(){return data.pantry.filter(p=>!p.expiry||p.expiry>=today
 function useMyPantry(){
  // Keep any selected extras and include the actual saved pantry.
  selectionMode=selected.length>0;includePantry=true;pantryFocused=true;
- tab='discover';course='All';query='';clearDraft('discover-search');cuisine='All';ready=false;nearOnly=false;sortMode='Best match';
+ tab='discover';courseFilter.clear();cuisineFilter.clear();query='';clearDraft('discover-search');ready=false;nearOnly=false;sortMode='Best match';
  render();
  if(!currentPantry().length)toast('Your saved pantry is empty. Add items in Pantry.');
 }
@@ -166,10 +166,10 @@ function picker(){
 }
 
 function addShop(s){if(!data.shopping.some(x=>norm(x)===norm(s)))data.shopping.push(s);save()}
-function recipeDetail(r){r=Kitchen.rank([r],available())[0];let d=modal(r.name);let p=new Set(available().map(i=>norm(i.name)));if(r.fa)d.append(el('p',r.fa,'persian'));d.append(el('p',ChichaIntel.foodTags(r).join(' · '),'muted'));d.append(el('p',r.type+(r.catalog?' · Ingredient guide':r.time?' · '+r.time+' min':' · Time not estimated'),'muted'),el('h3','Ingredients'));for(let [idx,i] of r.ingredients.entries())d.append(el('span',(Kitchen.ingredientKeys(i).some(k=>p.has(k))?'In pantry · ':'Needed · ')+ingredientText(i)+(r.amounts?.[idx]?' · '+r.amounts[idx]:''),Kitchen.ingredientKeys(i).some(k=>p.has(k))?'pill':'pill warn'));if(r.tags?.length)d.append(el('p',r.tags.join(' · '),'muted'));
+function recipeDetail(r){r=Kitchen.rank([r],available())[0];let d=modal(r.name);let p=new Set(available().map(i=>norm(i.name)));if(r.fa)d.append(el('p',r.fa,'persian'));let facets=ChichaIntel.recipeFacets(r);d.append(el('p',facets.courses.join(' · '),'muted'));d.append(el('p',ChichaIntel.recipeFacets(r).cuisines.filter(x=>x!=='Unspecified').join(' · ')+(r.catalog?' · Ingredient guide':r.time?' · '+r.time+' min':''),'muted'),el('h3','Ingredients'));for(let [idx,i] of r.ingredients.entries())d.append(el('span',(Kitchen.ingredientKeys(i).some(k=>p.has(k))?'In pantry · ':'Needed · ')+ingredientText(i)+(r.amounts?.[idx]?' · '+r.amounts[idx]:''),Kitchen.ingredientKeys(i).some(k=>p.has(k))?'pill':'pill warn'));
  let related=el('div',null,'actions');
  for(let t of ChichaIntel.foodTags(r).filter(x=>ChichaIntel.courseNames.includes(x)))related.append(btn('Explore '+t,()=>{
-  $('modal').close();selectionMode=false;selected=[];go('discover');course=t;render();
+  $('modal').close();selectionMode=false;selected=[];go('discover');courseFilter.add(t);render();
  },'pill'));
  if(related.children.length)d.append(related);
  let explore=el('div',null,'actions');explore.append(el('small','Explore recipes by ingredient','muted'));
@@ -355,7 +355,7 @@ function recipeCard(r){
  let kind=tags.some(t=>['Cakes','Desserts'].includes(t))?'bake':tags.includes('Soups')?'soup':tags.some(t=>['Salads','Appetizers','Side dishes'].includes(t))?'plate':'bowl';
  let art=el('img');art.src='art/'+kind+'.svg';art.alt='';art.loading='lazy';art.className='recipe-art';
  let body=el('div',null,'recipe-body'),meta=el('div',null,'recipe-meta');
- meta.append(el('span',r.type,'pill'));
+ meta.append(el('span',ChichaIntel.recipeFacets(r).courses[0]||r.type||'Recipe','pill'));
  if(r.time)meta.append(el('span',r.time+' min','muted'));
  body.append(meta,el('h3',r.name));
  if(r.fa)body.append(el('p',r.fa,'persian'));
@@ -374,7 +374,7 @@ function recipeCard(r){
  actions.append(btn('View recipe',()=>recipeDetail(r),'primary'),favorite);
  c.append(art,body,actions);return c;
 }
-function go(t,preserveSelection=false){if((t==='discover'||t==='recipes')&&!preserveSelection){selectionMode=false;pantryFocused=false;selected=[];includePantry=true}sortMode='Best match';favoritesOnly=false;course='All';nearOnly=false;tab=t;query='';cuisine='All';ready=false;maxTime=120;render()}
+function go(t,preserveSelection=false){if((t==='discover'||t==='recipes')&&!preserveSelection){selectionMode=false;pantryFocused=false;selected=[];includePantry=true}sortMode='Best match';favoritesOnly=false;courseFilter.clear();cuisineFilter.clear();nearOnly=false;tab=t;query='';ready=false;maxTime=120;render()}
 // Background tasks update data only. They never replace a live form or dialog.
 // Draft values survive deliberate view rebuilds and navigation in this session.
 const drafts=new Map();
@@ -409,37 +409,97 @@ function render(){
   if(confirm('Restore all recipes hidden on this profile?')){data.hiddenRecipes=[];save();render()}
  }));if(tab==='discover')v.append(el('h2','Recipe matches'));if(tab==='recipes')v.append(btn('Favorites',()=>{favoritesOnly=!favoritesOnly;render()},favoritesOnly?'primary':''),btn('Add your recipe',()=>editRecipe()),btn('Import or paste recipes',()=>importRecipes(),'primary'));let f=el('div',null,'recipe-search'),s=el('input');
  s.placeholder='Search dishes or ingredients';s.value=query;bindDraft(s,tab+'-search');s.setAttribute('aria-label','Search recipes');
+ let facetMap=new Map(list.map(r=>[String(r.id),ChichaIntel.recipeFacets(r)]));
+ let cuisineNames=[...new Set([...facetMap.values()].flatMap(f=>f.cuisines))].sort();
  function openFilters(){
   let d=modal('Recipe filters');
   function selectField(label,values,current){
    let group=optionButtons(values,current);d.append(el('h3',label),group.node);return group;
   }
-  let cuisineChoice=selectField('Cuisine',['All',...new Set(list.map(r=>r.type))].map(x=>[x,x]),cuisine);
+  let cuisineDraft=new Set(cuisineFilter),cuisineGroup=el('div',null,'actions choice-grid');
+  function drawCuisines(){
+   cuisineGroup.replaceChildren();
+   let all=btn('All cuisines',()=>{cuisineDraft.clear();drawCuisines()},cuisineDraft.size?'choice':'primary');
+   all.setAttribute('aria-pressed',String(!cuisineDraft.size));cuisineGroup.append(all);
+   for(let c of cuisineNames){
+    let on=cuisineDraft.has(c),b=btn(c,()=>{on?cuisineDraft.delete(c):cuisineDraft.add(c);drawCuisines()},on?'primary':'choice');
+    b.setAttribute('aria-pressed',String(on));cuisineGroup.append(b);
+   }
+  }
+  d.append(el('h3','Cuisines'),el('p','Choose any cuisines. Other filters still apply.','muted'),cuisineGroup);drawCuisines();
   let timeChoice=selectField('Cooking time',[15,30,45,60,120].map(x=>[x,x===120?'Any time':'Up to '+x+' min']),maxTime);
   let order=selectField('Sort by',['Best match','Fewest missing','Use soon','More variety'].map(x=>[x,x]),sortMode);
   let availableChoice=choiceButton('Ready to cook',ready),nearChoice=choiceButton('Up to 2 missing',nearOnly);
   d.append(availableChoice,nearChoice,btn('Apply filters',()=>{
-   cuisine=cuisineChoice.value;maxTime=Number(timeChoice.value);sortMode=order.value;
+   cuisineFilter=cuisineDraft;maxTime=Number(timeChoice.value);sortMode=order.value;
    ready=availableChoice.checked;nearOnly=nearChoice.checked;$('modal').close();render();
   },'primary'));
  }
- f.append(s,btn('Search',()=>applySearch(),'primary'),btn('Filters',openFilters));
+ let filterButton=btn('Filters',openFilters);f.append(s,btn('Search',()=>applySearch(),'primary'),filterButton);
  let courses=el('div',null,'category-strip');courses.setAttribute('aria-label','Food categories');
- let names=['All',...ChichaIntel.courseNames];
- const bilingual={'Appetizers':'پیش غذا','Main dishes':'غذای اصلی','Side dishes':'دورچین','Rice dishes':'پلو','Sandwiches':'ساندویچ','Snacks':'میان وعده','Sauces & dips':'سس و دیپ',Desserts:'دسر',Cakes:'کیک',Soups:'سوپ',Salads:'سالاد',Bread:'نان',Stews:'خورش',Breakfast:'صبحانه',Drinks:'نوشیدنی'};
- function chooseCategory(t){course=t;render()}
- for(let t of names.slice(0,6)){
-  let b=btn(t,()=>chooseCategory(t),course===t?'primary':'choice');b.setAttribute('aria-pressed',String(course===t));courses.append(b);
+ let names=['All',...ChichaIntel.courseNames,'Uncategorized'];
+ const bilingual={'Appetizers':'پیش غذا','Main dishes':'غذای اصلی','Side dishes':'دورچین','Rice dishes':'پلو','Sandwiches':'ساندویچ','Snacks':'میان وعده','Sauces & dips':'سس و دیپ',Desserts:'دسر',Cakes:'کیک',Soups:'سوپ',Salads:'سالاد',Bread:'نان',Stews:'خورش',Breakfast:'صبحانه',Drinks:'نوشیدنی',Cookies:'شیرینی',Pastries:'شیرینی تر',Preserves:'مربا و ترشی',Doughs:'خمیر',Uncategorized:'دسته‌بندی نشده'};
+ let categoryButtons=new Map();
+ function updateCategoryButtons(){
+  for(let [t,b] of categoryButtons){
+   let on=t==='All'?!courseFilter.size:courseFilter.has(t);
+   b.className=on?'primary':'choice';b.setAttribute('aria-pressed',String(on));
+  }
  }
- courses.append(btn(course!=='All'&&!names.slice(0,6).includes(course)?course+' · Categories':'All categories',()=>{
-  let d=modal('Food categories'),group=el('div',null,'actions choice-grid');
-  for(let t of names){let b=btn(t+(bilingual[t]?' · '+bilingual[t]:''),()=>{$('modal').close();chooseCategory(t)},course===t?'primary':'choice');b.setAttribute('aria-pressed',String(course===t));group.append(b)}
-  d.append(group);
- }));
+ function toggleCategory(t){
+  if(t==='All')courseFilter.clear();else if(courseFilter.has(t))courseFilter.delete(t);else courseFilter.add(t);
+  updateCategoryButtons();draw();
+ }
+ for(let t of names.slice(0,6)){
+  let b=btn(t,()=>toggleCategory(t),'choice');categoryButtons.set(t,b);courses.append(b);
+ }
+ updateCategoryButtons();
+ let categoryMenu=btn('All categories',()=>{
+  let d=modal('Food categories'),group=el('div',null,'actions choice-grid'),draft=new Set(courseFilter);
+  function show(){
+   group.replaceChildren();
+   for(let t of names){
+    let on=t==='All'?!draft.size:draft.has(t);
+    let b=btn(t+(bilingual[t]?' · '+bilingual[t]:''),()=>{
+     if(t==='All')draft.clear();else if(draft.has(t))draft.delete(t);else draft.add(t);show();
+    },on?'primary':'choice');b.setAttribute('aria-pressed',String(on));group.append(b);
+   }
+  }
+  show();d.append(el('p','Select multiple categories to include any of them.','muted'),group,
+   btn('Apply categories',()=>{courseFilter=draft;$('modal').close();updateCategoryButtons();draw()},'primary'));
+ });courses.append(categoryMenu);
  let quick=el('div',null,'actions quick-filters');
- quick.append(choiceButton('Ready to cook',ready,v=>{ready=v;draw()}),choiceButton('Up to 2 missing',nearOnly,v=>{nearOnly=v;draw()}));
- let suggestions=el('div',null,'suggestions');v.append(f,suggestions,courses,quick);let resultCount=el('p','','result-count'),grid=el('div',null,'grid');v.append(resultCount,grid);
- function draw(){let found=list.filter(r=>(tab!=='recipes'||!favoritesOnly||data.favorites.includes(String(r.id)))&&(course==='All'||ChichaIntel.foodTags(r).includes(course))&&(cuisine==='All'||r.type===cuisine)&&(!pantryFocused||r.matched>0)&&(!selectionMode||r.selectionMatches>0||(includePantry&&r.matched>0))&&(!ready||!r.missing.length)&&(!nearOnly||r.missing.length<=2)&&(maxTime===120||(!r.catalog&&r.time&&r.time<=maxTime))&&Kitchen.search(recipeText(r),query));resultCount.textContent=found.length+' recipes';grid.replaceChildren(...found.slice(0,48).map(recipeCard));if(found.length>48){let offset=48;let more=btn('Show more · '+(found.length-offset)+' remaining',()=>{grid.append(...found.slice(offset,offset+48).map(recipeCard));offset+=48;if(offset>=found.length)more.remove();else more.textContent='Show more · '+(found.length-offset)+' remaining'});grid.append(more)}if(!found.length)grid.append(el('p','No matches. Check your pantry or adjust the filters.','empty'),btn('Browse all recipes',()=>{selectionMode=false;pantryFocused=false;selected=[];go('recipes')},'primary'))}
+ let readyButton=choiceButton('Ready to cook',ready,v=>{ready=v;draw()}),nearButton=choiceButton('Up to 2 missing',nearOnly,v=>{nearOnly=v;draw()});
+ quick.append(readyButton,nearButton);
+ let activeFilters=el('div',null,'actions active-filters');
+ let suggestions=el('div',null,'suggestions'),filtered=[];
+ let randomButton=btn('Surprise me',()=>showRandom(),'primary');
+ quick.append(randomButton);v.append(f,suggestions,courses,quick,activeFilters);
+ function showRandom(){
+  if(!filtered.length){toast('No recipes match these filters.');return}
+  let d=modal('Random meal'),preview=el('div');
+  d.append(el('p','A random pick from your current '+filtered.length+' matching recipes.','muted'),preview);
+  function roll(){
+   let r=Kitchen.pickRandom(filtered,lastRandomId);
+   if(!r)return;
+   lastRandomId=String(r.id);
+   preview.replaceChildren(recipeCard(r));
+   if(filtered.length===1)preview.append(el('p','Only one recipe matches these filters.','muted'));
+  }
+  d.append(btn('Pick another',roll,'primary'));roll();
+ }let resultCount=el('p','','result-count'),grid=el('div',null,'grid');v.append(resultCount,grid);
+ function draw(){
+  activeFilters.replaceChildren();
+  for(let t of courseFilter)activeFilters.append(btn('Category: '+t+' ×',()=>{courseFilter.delete(t);updateCategoryButtons();draw()},'choice'));
+  for(let t of cuisineFilter)activeFilters.append(btn('Cuisine: '+t+' ×',()=>{cuisineFilter.delete(t);draw()},'choice'));
+  if(courseFilter.size||cuisineFilter.size||ready||nearOnly||maxTime!==120){
+   activeFilters.append(btn('Clear filters',()=>{
+    courseFilter.clear();cuisineFilter.clear();ready=false;nearOnly=false;readyButton.checked=false;nearButton.checked=false;
+    if(maxTime!==120){maxTime=120;render();return}
+    updateCategoryButtons();draw();
+   }));
+  }
+  filterButton.textContent=cuisineFilter.size?'Filters · '+cuisineFilter.size:'Filters';categoryMenu.textContent=courseFilter.size?'Categories · '+courseFilter.size:'All categories';let found=list.filter(r=>(tab!=='recipes'||!favoritesOnly||data.favorites.includes(String(r.id)))&&ChichaIntel.matchesFacets(facetMap.get(String(r.id)),courseFilter,cuisineFilter)&&(!pantryFocused||r.matched>0)&&(!selectionMode||r.selectionMatches>0||(includePantry&&r.matched>0))&&(!ready||!r.missing.length)&&(!nearOnly||r.missing.length<=2)&&(maxTime===120||(!r.catalog&&r.time&&r.time<=maxTime))&&Kitchen.search(recipeText(r),query));filtered=found;randomButton.disabled=!found.length;resultCount.textContent=found.length+' recipes';grid.replaceChildren(...found.slice(0,48).map(recipeCard));if(found.length>48){let offset=48;let more=btn('Show more · '+(found.length-offset)+' remaining',()=>{grid.append(...found.slice(offset,offset+48).map(recipeCard));offset+=48;if(offset>=found.length)more.remove();else more.textContent='Show more · '+(found.length-offset)+' remaining'});grid.append(more)}if(!found.length)grid.append(el('p','No matches. Check your pantry or adjust the filters.','empty'),btn('Browse all recipes',()=>{selectionMode=false;pantryFocused=false;selected=[];go('recipes')},'primary'))}
  // Typing only updates a small suggestion list. The result grid stays in place
  // until the user explicitly searches, avoiding keyboard/scroll jumps on phones.
  let searchTimer,composing=false;

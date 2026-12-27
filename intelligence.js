@@ -177,32 +177,95 @@ function classify(name){
   result={en:String(name).trim(),fa:'',category:tags[0]||'Unclassified',tags:tags.length?tags:['Unclassified'],known:false};}
  classificationCache.set(key,result);return result;
 }
-const courseNames=['Appetizers','Main dishes','Side dishes','Soups','Desserts','Cakes','Salads','Bread','Stews','Breakfast','Pasta & noodles','Rice dishes','Sandwiches','Snacks','Sauces & dips','Drinks'];
-const courses=[
- [/\b(appetizer|starter|mezze|meze|hummus|bruschetta|stuffed mushrooms|dolmeh)\b|پیش غذا|حمص|دلمه/,'Appetizers'],
- [/\b(main dish|main dishes|dinner|entrée|entree)\b|غذای اصلی/,'Main dishes'],
- [/\b(side|side dish|side dishes)\b|دورچین/,'Side dishes'],
- [/\b(pilaf|polo|rice dish|rice dishes|rice bowl)\b|پلو|کته/,'Rice dishes'],
- [/\b(sandwich|sandwiches|wrap)\b|ساندویچ/,'Sandwiches'],
- [/\b(snack|snacks|energy bites)\b|میان وعده/,'Snacks'],
- [/\b(sauce|dip|hummus|baba ghanoush|tahini dressing)\b|سس|دیپ/,'Sauces & dips'],
- [/\b(cake|cupcake|torte|cheesecake|loaf)\b|کیک|چیزکیک/,'Cakes'],
- [/\b(soup|ash|broth)\b|سوپ|آش/,'Soups'],
- [/\b(dessert|pudding|halva|ice cream|custard|panna cotta|sorbet|baklava|cookies|cookie|cake|brownie|tiramisu)\b|دسر|حلوا|بستنی|کیک|باقلوا/,'Desserts'],
- [/\b(salad|tabbouleh)\b|سالاد/,'Salads'],
- [/\b(bread|naan|flatbread|rolls)\b|نان/,'Bread'],
- [/\b(stew|khoresh|ghormeh|gheimeh|fesenjan)\b|خورش|قورمه|قیمه|فسنجان/,'Stews'],
- [/\b(pasta|noodles|spaghetti)\b|پاستا|رشته/,'Pasta & noodles'],
- [/\b(breakfast|omelette|omelet|porridge)\b|صبحانه|املت/,'Breakfast'],
- [/\b(drink|tea|juice|smoothie|sherbet)\b|نوشیدنی|چای|شربت/,'Drinks']
+const courseNames=['Appetizers','Main dishes','Side dishes','Soups','Desserts','Cakes','Salads','Bread','Stews','Breakfast','Pasta & noodles','Rice dishes','Sandwiches','Snacks','Sauces & dips','Drinks','Cookies','Pastries','Preserves','Doughs'];
+// Keep cuisine, course and ingredient labels separate. Source dietary claims
+// are deliberately excluded from verified facets.
+const courseAliases={
+ 'appetizer':'Appetizers','appetizers':'Appetizers','starter':'Appetizers','starters':'Appetizers',
+ 'main':'Main dishes','main dishes':'Main dishes','main dish':'Main dishes','dinner':'Main dishes','lunch':'Main dishes',
+ 'side':'Side dishes','side dishes':'Side dishes','soup':'Soups','soups':'Soups',
+ 'dessert':'Desserts','desserts':'Desserts','cake':'Cakes','cakes':'Cakes',
+ 'salad':'Salads','salads':'Salads','bread':'Bread','bakery bread':'Bread',
+ 'stew':'Stews','stews':'Stews','khoresh':'Stews','breakfast':'Breakfast',
+ 'pasta':'Pasta & noodles','noodles':'Pasta & noodles','pasta & noodles':'Pasta & noodles',
+ 'rice dishes':'Rice dishes','pilaf':'Rice dishes','sandwich':'Sandwiches','sandwiches':'Sandwiches',
+ 'snack':'Snacks','snacks':'Snacks','sauce':'Sauces & dips','dip':'Sauces & dips','sauces & dips':'Sauces & dips',
+ 'drink':'Drinks','drinks':'Drinks','cookie':'Cookies','cookies':'Cookies',
+ 'pastry':'Pastries','pastries':'Pastries','preserve':'Preserves','preserves':'Preserves'
+};
+const cuisineNames=['Persian','Persian inspired','Italian','French','Greek','Spanish','American','Chinese','Russian','Hungarian','Middle Eastern','Nordic','Jewish','Mexican','Indian','Thai','British','Turkish','Asian','Polish','International'];
+const cuisineMap=new Map(cuisineNames.map(n=>[fold(n),n]));
+for(let [k,v] of [['iranian','Persian'],['persian cuisine','Persian'],['middle_eastern','Middle Eastern'],['persian-inspired','Persian inspired']])cuisineMap.set(k,v);
+const titleRules=[
+ ['Cookies',/\b(cookies?|biscuits?|biscotti|kolucheh|koloocheh)\b|کلوچه|کوکی|شیرینی نخود|شیرینی گردویی|نان برنجی/],
+ ['Cakes',/\b(cakes?|cupcakes?|cheesecake|torte|muffins?|sponge cake)\b|کیک|کاپ کیک|مافین/],
+ ['Pastries',/\b(pastry|pastries|baklava|pie|croissant|roll pastry)\b|باقلوا|پای سیب|شیرینی تر/],
+ ['Preserves',/\b(jam|marmalade|preserves?|pickles?|pickled)\b|مربا|ترشی/],
+ ['Soups',/\b(soup|ash|aash|broth)\b|آش|سوپ/],
+ ['Salads',/\b(salad|slaw|tabbouleh)\b|سالاد/],
+ ['Sauces & dips',/\b(dip|sauce|dressing|hummus|ghanoush)\b|سس|دیپ|حمص|باباغنوش/],
+ ['Desserts',/\b(dessert|pudding|halva|custard|ice cream|sorbet|parfait)\b|دسر|پودینگ|شله زرد|شیر برنج|حلوا|بستنی/],
+ ['Breakfast',/\b(omelette|omelet|porridge|oatmeal|overnight oats)\b|املت|صبحانه/],
+ ['Bread',/\b(bread|flatbread|naan|barbari|shirmal)\b|^نان |^نون /],
+ ['Sandwiches',/\b(sandwich|sandwiches|wrap)\b|ساندویچ/],
+ ['Stews',/\b(stew|khoresh|khoresht|ghormeh|gheimeh|fesenjan)\b|خورش|قورمه|قیمه|فسنجان/],
+ ['Rice dishes',/\b(pilaf|polo|polow|tahchin)\b|پلو|ته چین|کته/],
+ ['Pasta & noodles',/\b(pasta|spaghetti|lasagna|noodles)\b|پاستا|اسپاگتی|لازانیا/],
+ ['Drinks',/\b(tea|juice|smoothie|sherbet|lemonade)\b|نوشیدنی|شربت/]
 ];
+// Catalog entries with traditional names or broad titles need explicit review.
+const reviewedCourses={
+ 'catalog-5':['Appetizers','Sauces & dips'],'catalog-6':['Main dishes','Side dishes'],
+ 'catalog-7':['Main dishes'],'catalog-8':['Main dishes'],'catalog-14':['Breakfast','Main dishes'],
+ 'catalog-15':['Stews','Main dishes'],'catalog-16':['Main dishes','Appetizers'],
+ 'catalog-17':['Main dishes'],'catalog-18':['Main dishes'],'catalog-19':['Main dishes'],
+ 'catalog-24':['Main dishes'],'catalog-27':['Bread'],'catalog-28':['Doughs'],
+ 'catalog-42':['Main dishes'],'catalog-45':['Main dishes'],'catalog-48':['Main dishes'],
+ 'catalog-50':['Side dishes'],'catalog-51':['Breakfast','Main dishes'],'catalog-52':['Main dishes'],
+ 'catalog-53':['Main dishes','Rice dishes'],'catalog-54':['Side dishes'],'catalog-55':['Rice dishes'],
+ 'catalog-56':['Main dishes'],'catalog-57':['Main dishes'],'catalog-61':['Bread'],
+ 'catalog-69':['Main dishes'],'catalog-71':['Pastries','Desserts'],'catalog-79':['Main dishes'],
+ 'catalog-82':['Bread'],'catalog-84':['Rice dishes'],'catalog-85':['Main dishes'],
+ 'open-plwb:21738':['Doughs'],
+ 'starter-0':['Main dishes'],'starter-2':['Rice dishes'],'starter-6':['Rice dishes'],
+ 'starter-9':['Side dishes'],'starter-11':['Rice dishes']
+};
+function recipeFacets(r){
+ let courses=new Set(),cuisines=new Set(),raw=[r.type,...(r.tags||[])].filter(Boolean);
+ for(let t of raw){
+  let k=fold(t),c=Object.hasOwn(courseAliases,k)?courseAliases[k]:null,cuisine=cuisineMap.get(k);
+  if(c)courses.add(c);if(cuisine)cuisines.add(cuisine);
+ }
+ let title=fold([r.name,r.fa].join(' '));
+ let inferred=titleRules.find(([,re])=>re.test(title))?.[0];
+ // A specific title can correct broad source meal labels.
+ if(inferred){
+  if(['Cookies','Cakes','Pastries','Desserts','Preserves'].includes(inferred)){
+   for(let c of ['Main dishes','Stews','Rice dishes','Bread','Soups','Pasta & noodles'])courses.delete(c);
+  }
+  courses.add(inferred);
+ }
+ if(courses.has('Cookies')||courses.has('Cakes')||courses.has('Pastries'))courses.add('Desserts');
+ if(courses.has('Stews')||courses.has('Rice dishes'))courses.add('Main dishes');
+ if(cuisines.has('Persian inspired'))cuisines.delete('Persian');
+ if(Object.hasOwn(reviewedCourses,String(r.id))&&(!r.tags?.length||String(r.id).startsWith('open-'))){
+  courses=new Set(reviewedCourses[String(r.id)]);
+  if(courses.has('Stews')||courses.has('Rice dishes'))courses.add('Main dishes');
+ }
+ if(!courses.size)courses.add('Uncategorized');
+ if(!cuisines.size)cuisines.add('Unspecified');
+ return {courses:[...courses],cuisines:[...cuisines]};
+}
+// Choices within a group are alternatives. Independent groups must all match.
+function matchesFacets(f,courses,cuisines){
+ return (!courses.size||[...courses].some(x=>f.courses.includes(x)))&&
+        (!cuisines.size||[...cuisines].some(x=>f.cuisines.includes(x)));
+}
 function foodTags(r){
- let title=fold([r.name,r.fa,r.type,...(r.tags||[])].join(' '));
- let categories=(r.ingredients||[]).map(i=>classify(i).category).filter(t=>Object.hasOwn(groups,t));
- let labels=[...(r.tags||[]),...courses.filter(([re])=>re.test(title)).map(([,t])=>t)];
- if(labels.some(t=>['Stews','Pasta & noodles','Rice dishes'].includes(t))&&!labels.some(t=>['Desserts','Cakes','Side dishes','Appetizers'].includes(t)))labels.push('Main dishes');
- return [...new Set([...labels,...categories])];
+ let f=recipeFacets(r);
+ let ingredients=(r.ingredients||[]).map(i=>classify(i).category).filter(t=>Object.hasOwn(groups,t));
+ return [...new Set([...f.courses,...f.cuisines.filter(x=>x!=='Unspecified'),...ingredients])];
 }
 function matchName(s,normalizer){let raw=fold(s);let exact=index.get(raw);return normalizer(exact?exact.en:raw)}
-const api={bank,classify,foodTags,matchName,fold,courseNames};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ChichaIntel=api;
+const api={bank,classify,foodTags,recipeFacets,matchesFacets,matchName,fold,courseNames,cuisineNames};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ChichaIntel=api;
 })(globalThis);
