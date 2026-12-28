@@ -3,7 +3,7 @@ const I=require('./intelligence.js'),K=require('./kitchen.js'),S=require('./meal
 const manifest=require('./data/catalog-manifest.json');
 const {existingTitles,key}=require('./scripts/build-expanded-catalog.cjs');
 const seen=existingTitles(),ids=new Set();
-for(const [kind,shelf] of Object.entries(manifest)){
+for(const [kind,shelf] of Object.entries(manifest).filter(([k])=>k!=='index')){
  let rows=shelf.files.flatMap(p=>JSON.parse(fs.readFileSync(p,'utf8')));
  assert.equal(rows.length,shelf.count,kind+' count');
  for(let r of rows){
@@ -35,11 +35,12 @@ const run=s=>vm.runInContext(s,context);
  await run('loadCollection()');
  assert.equal(run('importedCatalog.length'),1551+manifest.world.count);
  assert.equal(run('catalogStatus'),'Catalog loaded');
- await run('loadHistorical()');
- assert.equal(run('historicalCatalog.length'),manifest.heritage.count);
- assert.ok(run('allRecipes().every(r=>!r.historical)'));
- run("includeHistorical=true;go('recipes')");
- assert.ok(run('allRecipes(true).length>7000'));
- run("recipeDetail(historicalCatalog[0])");
- console.log('Catalog loading, labels, attribution and archive isolation passed');
+ assert.equal(run('indexedCatalog.length'),manifest.heritage.count);
+ assert.ok(run('allRecipes().some(r=>r.historical)'));
+ run("go('recipes')");
+ assert.ok(run('allRecipes().length>7000'));
+ let full=await run('hydrateRecipe(indexedCatalog[0])');
+ assert.ok(full.steps&&full.source?.credit);
+ await run("recipeDetail(indexedCatalog[0])");
+ console.log('Unified catalog loading, attribution and on-demand details passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

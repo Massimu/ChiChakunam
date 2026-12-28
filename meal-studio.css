@@ -33,3 +33,6 @@ dialog:has(.meal-studio-content) { width:min(940px,96vw); background:#f7f8f2; co
 .collection-overview button { margin:4px; }
 .related-recipes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:8px; }
 .related-recipe { display:grid; gap:4px; text-align:left; height:auto; overflow-wrap:anywhere; }
+.ingredient-labels { margin:2px 0 12px; color:#315344; }
+.ingredient-labels summary { cursor:pointer; padding:6px 0; }
+.ingredient-labels input,.ingredient-labels select { margin:4px 0; width:100%; }

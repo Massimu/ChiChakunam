@@ -35,5 +35,23 @@
       "data/heritage-21.json",
       "data/heritage-22.json"
     ]
-  }
+  },
+  "index": [
+    "data/catalog-index-00.json",
+    "data/catalog-index-01.json",
+    "data/catalog-index-02.json",
+    "data/catalog-index-03.json",
+    "data/catalog-index-04.json",
+    "data/catalog-index-05.json",
+    "data/catalog-index-06.json",
+    "data/catalog-index-07.json",
+    "data/catalog-index-08.json",
+    "data/catalog-index-09.json",
+    "data/catalog-index-10.json",
+    "data/catalog-index-11.json",
+    "data/catalog-index-12.json",
+    "data/catalog-index-13.json",
+    "data/catalog-index-14.json",
+    "data/catalog-index-15.json"
+  ]
 }

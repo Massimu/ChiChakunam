@@ -16,13 +16,19 @@ The library now loads the existing collection automatically when it is safe to u
 
 - **World shelf** adds 486 distinct titles from [UniTools World Recipes](https://github.com/farcrak/unitools-recipes/tree/2f554073f7e730b18d707fe1164d18308f6ec16c), CC BY-SA 4.0. It includes English methods, ingredient quantities, base servings and times where supplied. German-cuisine entries are excluded.
 - **Persian table** adds 56 original home-style outlines with Persian names, English methods and ingredient lists. Quantities are not recorded for these outlines.
-- **Historical archive** adds 5,351 distinct titles from [Open Recipe Archive](https://github.com/AdamBouhmad/open-recipe-archive/tree/ae3bd2c009a8899dfe63b9166fa98ae3fa8041a8), whose sources are labeled public domain. The archive is optional and downloads on first use. Open **Discover → Explore historical archive**, or select **Include historical archive** in recipe filters. Historical methods can contain obsolete measures or practices. Review and adapt them privately before cooking. They are excluded from automatic meal suggestions and ready-to-cook filtering.
+- **Additional source collection** adds 5,351 distinct titles from [Open Recipe Archive](https://github.com/AdamBouhmad/open-recipe-archive/tree/ae3bd2c009a8899dfe63b9166fa98ae3fa8041a8), whose sources are labeled public domain. These titles appear in the same search, filters and recipe list. A compact index loads automatically; full methods and source attribution load when opened. Older methods can contain obsolete measures or practices. Review them before cooking. They are excluded from automatic meal suggestions and ready-to-cook filtering.
 
-New titles are deduplicated against the existing library and one another using normalized titles. Similar dishes with different names may remain. Course and cuisine labels support filtering; uncertain historical courses remain Uncategorized. Historical source and archive links appear in recipe details. No dietary or allergen safety is certified.
+Titles are deduplicated against the existing library and one another using normalized titles. Similar dishes with different names may remain. Course and cuisine labels support filtering; uncertain courses remain Uncategorized. Source links appear in recipe details. No dietary or allergen safety is certified.
 
-The public datasets retain their respective licenses. The UniTools adaptations remain CC BY-SA 4.0 with attribution. Historical records retain the source author, book, year and archive link. The app does not download user data into the public catalog.
+The public datasets retain their respective licenses. UniTools adaptations remain CC BY-SA 4.0 with attribution. Source records retain attribution and archive links. Private profile data is never copied into the public catalog.
 
-To rebuild the expanded shelves, run `node scripts/build-expanded-catalog.cjs` with Node 18+ and internet access. Source revisions and Git blob checksums are pinned in `scripts/expanded-sources.json`. Run `node catalog-test.cjs` to validate counts, attribution, deduplication and loading. The historical shelves are cached after first use when browser storage permits.
+To rebuild the expanded shelves, run `node scripts/build-expanded-catalog.cjs` with Node 18+ and internet access. Source revisions and Git blob checksums are pinned in `scripts/expanded-sources.json`. Run `node catalog-test.cjs` to validate loading and attribution. Browser storage may cache opened details.
+
+## Shared recipes and personal data
+
+Use **Add to shared databank** or edit a recipe to submit a correction. The app suggests labels and lets you set ingredient names, Persian names, categories and tags. Review the public preview and open the GitHub issue submission. A maintainer reviews the issue and applies the `approve-recipe` label to publish it through GitHub Actions. GitHub sign-in is required to submit an issue. A static Pages site cannot publish directly on its own. Review licensing before approval.
+
+Pantry, plans, shopping, notes, favorites and cooking history remain in the private profile backup. An optional private draft can be saved before submission. Only the recipe fields shown in the public preview are submitted. Private drafts are available under Recipes. Approved recipes are stored in the public databank and appear after Pages rebuilds. Run `node catalog-submission-test.cjs` to check validation.
 
 ## Meal studio and portion planning
 

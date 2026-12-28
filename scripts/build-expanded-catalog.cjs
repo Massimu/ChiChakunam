@@ -58,6 +58,20 @@ function writeShelf(name,rows,size,seen){
  }
  return {count:unique.length,files};
 }
+// Search metadata is small enough to load with the app. Full historical
+// instructions stay in their source shards and are fetched when opened.
+function writeIndex(manifest){
+ const index=[];
+ for(let file of manifest.heritage.files){
+  for(let r of JSON.parse(fs.readFileSync(path.join(root,file),'utf8')))
+   index.push({id:r.id,name:r.name,fa:r.fa||'',type:r.type,tags:r.tags||[],ingredients:r.ingredients,historical:true,detailFile:file});
+ }
+ manifest.index=[];
+ for(let i=0;i<index.length;i+=350){
+  let file='data/catalog-index-'+String(i/350).padStart(2,'0')+'.json';
+  fs.writeFileSync(path.join(root,file),JSON.stringify(index.slice(i,i+350))+'\n');manifest.index.push(file);
+ }
+}
 async function main(){
  const w=world(JSON.parse(await source(lock.world.repo,lock.world.commit,lock.world.path,lock.world.blob)));
  let h=[];
@@ -67,8 +81,9 @@ async function main(){
   h.push(...heritage(raw.trim().split('\n').map(JSON.parse),c.name));
  }
  const seen=existingTitles(),manifest={world:writeShelf('world',w,125,seen),heritage:writeShelf('heritage',h,240,seen)};
+ writeIndex(manifest);
  fs.writeFileSync(path.join(root,'data/catalog-manifest.json'),JSON.stringify(manifest,null,2)+'\n');
  console.log(manifest.world.count+' world and '+manifest.heritage.count+' historical recipes');
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={key,world,heritage,existingTitles,writeShelf};
+module.exports={key,world,heritage,existingTitles,writeShelf,writeIndex};

@@ -2,12 +2,32 @@
 'use strict';
 const aliases={eggs:'egg',eier:'egg',ei:'egg',tomatoes:'tomato',tomaten:'tomato',potatoes:'potato',kartoffeln:'potato',kartoffel:'potato',onions:'onion',zwiebel:'onion',zwiebeln:'onion',reis:'rice',milch:'milk',garlics:'garlic',knoblauch:'garlic',lentil:'lentils',linsen:'lentils',chickpea:'chickpeas',kichererbsen:'chickpeas',bean:'beans',bohnen:'beans',yoghurt:'yogurt',joghurt:'yogurt',butter:'butter',parsley:'parsley',petersilie:'parsley',kurkuma:'turmeric',safran:'saffron',gurke:'cucumber',apfel:'apple',haferflocken:'oats',روغن:'oil','برنج':'rice','پیاز':'onion','گوجه فرنگی':'tomato','تخم مرغ':'egg','عدس':'lentils','سیب زمینی':'potato'};
 function fold(s){return String(s||'').normalize('NFKC').toLowerCase().replace(/ي|ى/g,'ی').replace(/ك/g,'ک').replace(/[\u200c\u200d\u200e\u200f\u064b-\u065f]/g,' ').replace(/\s+/g,' ').trim()}
-const canonical=new Map(),memo=new Map(),rawMemo=new Map();let taxonomyReady=false;
-function norm(s){let x=fold(s),raw=x;if(rawMemo.has(raw))return rawMemo.get(raw);if(root.ChichaIntel){let c=root.ChichaIntel.classify(s);if(c.known)x=fold(c.en)}if(memo.has(x)){let v=memo.get(x);rawMemo.set(raw,v);return v}
+const canonical=new Map(),memo=new Map(),rawMemo=new Map(),ingredientAliases=new Map();let taxonomyReady=false;
+function norm(s){let x=fold(s);x=ingredientAliases.get(x)||x;let raw=x;if(rawMemo.has(raw))return rawMemo.get(raw);if(root.ChichaIntel){let c=root.ChichaIntel.classify(s);if(c.known)x=fold(c.en)}if(memo.has(x)){let v=memo.get(x);rawMemo.set(raw,v);return v}
  if(!taxonomyReady){if(root.ChichaCatalog)for(let i of root.ChichaCatalog.ingredients)for(let v of [i.id,i.en,i.fa])canonical.set(fold(v),fold(i.en));
  if(root.ChichaTaxonomy)for(let [en,fa,de,alt] of root.ChichaTaxonomy)for(let v of [en,...fa,...alt])if(!canonical.has(fold(v)))canonical.set(fold(v),fold(en));
  taxonomyReady=true;}
  let value=canonical.get(x)||x;value=aliases[value]||value;memo.set(x,value);rawMemo.set(raw,value);return value}
+// Explicit aliases from reviewed recipe metadata connect new ingredients
+// across English and Persian. The registry is rebuilt when catalogs change.
+function registerIngredients(entries){
+ ingredientAliases.clear();rawMemo.clear();memo.clear();
+ for(let e of entries){
+  if(!e||!e.en)continue;
+  const en=fold(e.en);
+  for(let alias of [e.fa,...(e.aliases||[])])if(alias&&fold(alias)!==en&&!ingredientAliases.has(fold(alias)))
+   ingredientAliases.set(fold(alias),en);
+ }
+}
+function ingredientMeta(raw){
+ const out={};if(!raw||typeof raw!=='object'||Array.isArray(raw))return out;
+ for(let [name,v] of Object.entries(raw)){
+  if(!name||name.length>150||['__proto__','constructor','prototype'].includes(name)||!v||typeof v!=='object')continue;
+  const str=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
+  out[name]={fa:str(v.fa,150),category:str(v.category,80),tags:Array.isArray(v.tags)?v.tags.map(x=>str(x,80)).filter(Boolean).slice(0,12):[]};
+ }
+ return out;
+}
 function search(s,q){let words=fold(q).split(' ').filter(Boolean);let text=fold(s);return words.every(w=>text.includes(w))}
 const studio=()=>typeof module!=='undefined'&&module.exports?require('./meal-studio.js'):root.MealStudio;
 const blank=()=>({version:2,profileId:'',favorites:[],notes:[],pantry:[],shopping:[],plan:{},cooked:[],customRecipes:[],hiddenRecipes:[],ingredients:[],preferences:studio().preferences(),servingBases:{},shoppingDetails:{}});
@@ -19,7 +39,7 @@ function item(x){
  let tags=[...new Set([...(Array.isArray(x.tags)?x.tags.map(String):[]),...(info?.tags||[])])];
  return {name,qty:String(x.qty??x.quantity??''),category,expiry:String(x.expiry||''),tags};
 }
-function recipe(x,id){if(!x||typeof x!=='object')return null;let name=String(x.name||x.title||'').trim();let raw=x.ingredients;if(!name||!Array.isArray(raw))return null;let ingredients=raw.map(i=>typeof i==='string'?i:String(i?.name||i?.ingredient||'')).filter(Boolean);if(!ingredients.length)return null;return {id:String(x.id??id),name,type:String(x.type||x.cuisine||'Other'),time:Number(x.time||x.minutes)>0?Number(x.time||x.minutes):null,ingredients,steps:Array.isArray(x.steps)?x.steps.join('\n'):String(x.steps||x.instructions||''),fa:x.fa||'',faSteps:x.faSteps||'',amounts:Array.isArray(x.amounts)?x.amounts.map(String):[],tags:Array.isArray(x.tags)?x.tags.map(String):[],source:x.source||null,reference:/^https?:\/\//i.test(String(x.reference||''))?String(x.reference):''}}
+function recipe(x,id){if(!x||typeof x!=='object')return null;let name=String(x.name||x.title||'').trim();let raw=x.ingredients;if(!name||!Array.isArray(raw))return null;let ingredients=raw.map(i=>typeof i==='string'?i:String(i?.name||i?.ingredient||'')).filter(Boolean);if(!ingredients.length)return null;return {id:String(x.id??id),name,type:String(x.type||x.cuisine||'Other'),time:Number(x.time||x.minutes)>0?Number(x.time||x.minutes):null,ingredients,steps:Array.isArray(x.steps)?x.steps.join('\n'):String(x.steps||x.instructions||''),fa:x.fa||'',faSteps:x.faSteps||'',amounts:Array.isArray(x.amounts)?x.amounts.map(String):[],tags:Array.isArray(x.tags)?x.tags.map(String):[],ingredientMeta:ingredientMeta(x.ingredientMeta),source:x.source||null,targetId:typeof x.targetId==='string'&&/^[a-zA-Z0-9:_-]{1,160}$/.test(x.targetId)?x.targetId:null,reference:/^https?:\/\//i.test(String(x.reference||''))?String(x.reference):''}}
 function mergeItems(a,b){let m=new Map();for(let x of [...a,...b]){let v=item(x);if(v?.name)m.set(norm(v.name),v)}return [...m.values()]}
 function normalize(data){let d=blank();if(!data||typeof data!=='object')return d;d.favorites=Array.isArray(data.favorites)?data.favorites.map(String):[];d.profileId=typeof data.profileId==='string'?data.profileId:'';d.notes=Array.isArray(data.notes)?data.notes.filter(n=>typeof n?.text==='string'):[];d.pantry=mergeItems([],Array.isArray(data.pantry)?data.pantry:[]);d.shopping=[...new Set((Array.isArray(data.shopping)?data.shopping:[]).map(x=>typeof x==='string'?x:x?.name).filter(Boolean))];d.plan=data.plan&&typeof data.plan==='object'&&!Array.isArray(data.plan)?data.plan:{};d.cooked=Array.isArray(data.cooked)?data.cooked:[];d.hiddenRecipes=Array.isArray(data.hiddenRecipes)?data.hiddenRecipes.map(String):[];d.customRecipes=(Array.isArray(data.customRecipes)?data.customRecipes:[]).map((r,i)=>recipe(r,'import-'+i)).filter(Boolean);d.ingredients=mergeItems([],Array.isArray(data.ingredients)?data.ingredients:[]);
 d.preferences=studio().preferences(data.preferences);d.servingBases=studio().bases(data.servingBases);
@@ -189,5 +209,5 @@ function suggestWeek(list,dates,plan,today,notes=[],seed=0){
  }
  return proposed;
 }
-const api={match,safeUrl,noteKey,suggestWeek,cookingSteps,shiftDate,weekDates,expiringItems,dailyPick,plannedShopping,pickRandom,reconcile,fold,search,norm,ingredientKeys,recommend,cookingInventory,applyCooking,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
+const api={registerIngredients,ingredientMeta,match,safeUrl,noteKey,suggestWeek,cookingSteps,shiftDate,weekDates,expiringItems,dailyPick,plannedShopping,pickRandom,reconcile,fold,search,norm,ingredientKeys,recommend,cookingInventory,applyCooking,blank,item,recipe,normalize,parseImport,merge,rank};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Kitchen=api;
 })(globalThis);

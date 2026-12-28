@@ -58,7 +58,7 @@ async function syncKitchen(){
   if(JSON.stringify(data)!==JSON.stringify(snapshot)){syncAgain=true;return}
   if(remote){let merged=baseline?Kitchen.reconcile(baseline,snapshot,remote.value.kitchen):Kitchen.merge(remote.value.kitchen,snapshot);
    if(JSON.stringify(merged)!==JSON.stringify(snapshot)){
-    data=merged;data.profileId=u.id;await persist();queueViewUpdate();
+    data=merged;data.profileId=u.id;rebuildIngredientNetwork();await persist();queueViewUpdate();
    }
   }
   if(session!==u||connection!==c)return;let sent=JSON.stringify(data);
@@ -87,27 +87,46 @@ setInterval(()=>syncKitchen(),300000);
 function toast(s){$('toast').textContent=s;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',2800)}
 function modal(title){let d=$('dialog');d.className='';d.replaceChildren(el('h2',title));if(!$('modal').open)$('modal').showModal();return d}
 $('close').onclick=()=>$('modal').close();
-let importedCatalog=[],communityCatalog=[],historicalCatalog=[],includeHistorical=false,historyLoad=null,catalogStatus='Loading collection…',catalogManifest=null;const base=[...ChichaPersian,...ChichaPersianTable,...ChichaBakery,...ChichaHome,...ChichaCollection,...ChichaExtra,...ChichaCatalog.recipes,...starterRecipes.map(r=>({...r,id:'starter-'+r.id}))];
-function allRecipes(withHistory=false){let m=new Map();for(let r of [...base,...importedCatalog,...communityCatalog,...(withHistory?historicalCatalog:[]),...data.customRecipes])m.set(String(r.id),{...m.get(String(r.id)),...r,...(r.steps?{catalog:false}:{})});return [...m.values()].filter(r=>!data.hiddenRecipes.includes(String(r.id)))}
+let importedCatalog=[],communityCatalog=[],indexedCatalog=[],detailShelves=new Map(),catalogStatus='Loading collection…',catalogManifest=null;const base=[...ChichaPersian,...ChichaPersianTable,...ChichaBakery,...ChichaHome,...ChichaCollection,...ChichaExtra,...ChichaCatalog.recipes,...starterRecipes.map(r=>({...r,id:'starter-'+r.id}))];
+function allRecipes(){let m=new Map();for(let r of [...base,...importedCatalog,...indexedCatalog,...communityCatalog,...data.customRecipes])m.set(String(r.id),{...m.get(String(r.id)),...r,...(r.steps?{catalog:false}:{})});return [...m.values()].filter(r=>!data.hiddenRecipes.includes(String(r.id)))}
 function today(){let d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 function available(){let pantry=data.pantry.filter(p=>!p.expiry||p.expiry>=today());return selectionMode?[...selected.map(Kitchen.item),...(includePantry?pantry:[])]:pantry}
-function ranked(){return Kitchen.recommend(allRecipes(includeHistorical&&(tab==='recipes'||tab==='discover')),available(),data.cooked,today(),sortMode).map(r=>({...r,selectionMatches:selectionMode?Kitchen.rank([r],selected.map(Kitchen.item))[0].matched:0,searchText:recipeText(r)}))}
+function ranked(){return Kitchen.recommend(allRecipes(),available(),data.cooked,today(),sortMode).map(r=>({...r,selectionMatches:selectionMode?Kitchen.rank([r],selected.map(Kitchen.item))[0].matched:0,searchText:recipeText(r)}))}
 const taxIndex=(globalThis.ChichaTaxonomy||[]).map(([en,fa,de,aliases,parents])=>({en,fa:fa[0]||'',aliases,parents,search:Kitchen.fold([en,...fa,...aliases].join(' '))}));
 function taxSuggest(q){let words=Kitchen.fold(q).split(' ').filter(Boolean);if(!words.length)return [];let out=[];for(let i of taxIndex){if(words.every(w=>i.search.includes(w)))out.push(i);if(out.length>=12)break}return out}
-function categoryFor(n){let classified=ChichaIntel.classify(n);if(classified.known||classified.category!=='Unclassified')return classified.category;let found=taxIndex.find(i=>Kitchen.fold(i.en)===Kitchen.fold(n)||i.fa&&Kitchen.fold(i.fa)===Kitchen.fold(n));if(found?.parents?.length)return found.parents[0];
+let ingredientNetwork=new Map(),ingredientLookup=new Map();
+function rebuildIngredientNetwork(){
+ const next=new Map(),lookup=new Map(),aliases=[];
+ // Classify each distinct name once. Private draft labels never leave the device.
+ for(let r of [...base,...importedCatalog,...indexedCatalog,...communityCatalog,...data.customRecipes]){
+  for(let name of r.ingredients||[]){
+   let key=Kitchen.fold(name),meta=r.ingredientMeta?.[name];
+   if(next.has(key)&&!meta)continue;
+   let info=ChichaIntel.classify(name);
+   let entry={en:name,fa:meta?.fa||info.fa||'',category:meta?.category||info.category,tags:meta?.tags?.length?meta.tags:(info.tags||[])};
+   if(!next.has(key)||meta?.fa)next.set(key,entry);
+  }
+ }
+ for(let entry of next.values()){
+  lookup.set(Kitchen.fold(entry.en),entry);
+  if(entry.fa){let fa=Kitchen.fold(entry.fa);if(!lookup.has(fa))lookup.set(fa,entry);aliases.push(entry)}
+ }
+ ingredientNetwork=next;ingredientLookup=lookup;Kitchen.registerIngredients(aliases);ingredientLabels=null;searchCache.clear();
+}
+function categoryFor(n){let linked=ingredientLookup.get(Kitchen.fold(n));if(linked?.category&&linked.category!=='Unclassified')return linked.category;let classified=ChichaIntel.classify(n);if(classified.known||classified.category!=='Unclassified')return classified.category;let found=taxIndex.find(i=>Kitchen.fold(i.en)===Kitchen.fold(n)||i.fa&&Kitchen.fold(i.fa)===Kitchen.fold(n));if(found?.parents?.length)return found.parents[0];
  let q=Kitchen.fold(n);for(let [pattern,label] of [[/rice|برنج|grain|flour|آرد/,'Grains'],[/milk|cheese|yogurt|شیر|پنیر|ماست/,'Dairy'],[/pepper|spice|فلفل|ادویه/,'Spices'],[/chicken|beef|lamb|مرغ|گوشت/,'Meat'],[/fruit|apple|سیب|میوه/,'Fruit']])if(pattern.test(q))return label;
  return 'Unclassified'}
 function bilingual(i){return i?[i.en,i.fa].filter(Boolean).join(' · '):''}
 let ingredientLabels=null;
-function ingredientText(name){if(!ingredientLabels){ingredientLabels=new Map(ChichaCatalog.ingredients.map(i=>[norm(i.en),bilingual(i)]));for(let i of taxIndex){if(i.fa&&!ingredientLabels.has(norm(i.en)))ingredientLabels.set(norm(i.en),i.en+' · '+i.fa)}}return ingredientLabels.get(norm(name))||name}
+function ingredientText(name){let linked=ingredientLookup.get(Kitchen.fold(name));if(linked?.fa)return bilingual(linked);if(!ingredientLabels){ingredientLabels=new Map(ChichaCatalog.ingredients.map(i=>[norm(i.en),bilingual(i)]));for(let i of taxIndex){if(i.fa&&!ingredientLabels.has(norm(i.en)))ingredientLabels.set(norm(i.en),i.en+' · '+i.fa)}}return ingredientLabels.get(norm(name))||name}
 const searchCache=new Map();
 function recipeText(r){
  if(r.searchText)return r.searchText;
  // Catalog records are copied for ranking. Cache by content so edits invalidate
  // the index while repeated renders reuse the bilingual search text.
- let signature=JSON.stringify([r.name,r.fa,r.type,r.tags,r.ingredients]),id=String(r.id),entry=searchCache.get(id);
+ let signature=JSON.stringify([r.name,r.fa,r.type,r.tags,r.ingredients,r.ingredientMeta]),id=String(r.id),entry=searchCache.get(id);
  if(entry?.signature===signature)return entry.text;
- let value=[r.name,r.fa,r.type,...(r.tags||[]),...r.ingredients,...r.ingredients.map(ingredientText),...ChichaIntel.foodTags(r)].filter(Boolean).join(' ');
+ let value=[r.name,r.fa,r.type,...(r.tags||[]),...r.ingredients,...r.ingredients.map(ingredientText),...Object.values(r.ingredientMeta||{}).flatMap(m=>[m.fa,m.category,...(m.tags||[])]),...ChichaIntel.foodTags(r)].filter(Boolean).join(' ');
  if(searchCache.size>16000)searchCache.clear();searchCache.set(id,{signature,text:value});return value;
 }
 // Do not rebuild suggestion lists while a mobile keyboard is composing text.
@@ -118,7 +137,12 @@ function suggest(input,holder,onPick){
   if(input.isConnected===false)return;
   holder.replaceChildren();let q=input.value.trim();if(q.length<2)return;
   let curated=[...data.ingredients.map(i=>({en:i.name,fa:''})),...ChichaCatalog.ingredients,...ChichaIntel.bank].filter(i=>Kitchen.search([i.en,i.fa,i.id].join(' '),q)||norm(i.en)===norm(q));
-  let found=[...curated,...taxSuggest(q).filter(i=>!curated.some(c=>norm(c.en)===norm(i.en)))].slice(0,6);
+  let linked=[];
+  for(let i of ingredientNetwork.values()){
+   if(Kitchen.search([i.en,i.fa,i.category,...i.tags].join(' '),q))linked.push(i);
+   if(linked.length>=12)break;
+  }
+  let found=[...new Map([...curated,...linked,...taxSuggest(q)].map(i=>[norm(i.en),i])).values()].slice(0,6);
   for(let i of found){
    let choice=btn(bilingual(i),()=>{clearTimeout(timer);input.value='';holder.replaceChildren();onPick(i.en)},'suggestion');
    choice.addEventListener('mousedown',e=>e.preventDefault());holder.append(choice);
@@ -210,18 +234,28 @@ function editRecipeNote(r){
    save();$('modal').close();render();toast('Recipe notes saved');
   },'primary'));
 }
-function recipeDetail(r){
+async function recipeDetail(r){
+ // Search results contain lightweight metadata. Load the selected method on
+ // demand without discarding the user's position or exposing private data.
+ if(r.detailFile&&!r.steps){
+  let d=modal(r.name),status=el('p','Loading recipe details…','muted');d.append(status);
+  try{
+   let full=await hydrateRecipe(r);
+   if(!$('modal').open||status.isConnected===false)return;
+   r=full;
+  }catch(e){status.textContent='Recipe details are unavailable. Connect and try again.';d.append(btn('Retry',()=>recipeDetail(r),'choice'));return}
+ }
  r=Kitchen.rank([r],currentPantry())[0];let d=modal(r.name);d.className='recipe-detail';
  let p=new Set(currentPantry().map(i=>norm(i.name))),facets=ChichaIntel.recipeFacets(r);
  if(r.fa)d.append(el('p',r.fa,'persian'));
  if(r.original&&!r.amounts?.length)d.append(el('p','Home-style outline · quantities are not recorded. Adjust to your taste and check cooking times.','muted'));
- if(r.historical)d.append(el('p','Historical recipe. Original methods and measures may be outdated. Review ingredients, temperatures and safety before cooking. Adapt it privately first.','pill warn'));
+ if(r.historical)d.append(el('p','This recipe comes from an older source. Review its measures, temperatures and food safety before cooking.','pill warn'));
  let badges=el('div',null,'detail-badges');
  for(let label of [...facets.courses,...facets.cuisines.filter(x=>x!=='Unspecified'),...(r.catalog?['Ingredient guide']:r.time?[r.time+' min']:[])])
   badges.append(el('span',label,'pill'));
  d.append(badges);
  let primary=el('div',null,'detail-primary');
- if(r.historical)primary.append(btn('Adapt as private recipe',()=>editRecipe(r,{adaptHistorical:true}),'primary'));
+ if(r.historical)primary.append(btn('Adapt recipe',()=>editRecipe(r,{adaptHistorical:true}),'primary'));
  else primary.append(btn('Cook this dish',()=>cookDish(r),'primary'),btn('Plan meal',()=>planRecipe(r)),btn('Adjust portions',()=>showPortions(r)));
  primary.append(btn('Your notes',()=>editRecipeNote(r)));
  d.append(primary,el('h3','Ingredients'));
@@ -247,23 +281,24 @@ function recipeDetail(r){
  d.append(el('h3','Method'));let method=el('p',r.steps||(r.catalog?'Ingredient guide only. Add your own tested method.':'No instructions provided.'));d.append(method);if(r.faSteps){let fa=false;d.append(btn('فارسی / English',()=>{fa=!fa;method.textContent=fa?r.faSteps:r.steps;method.className=fa?'persian':''},'pill'))}let actions=el('div',null,'actions');
  actions.append(btn('Review shopping needs',()=>shoppingPreview(r.missing,'Shopping for '+r.name)));actions.append(btn(data.favorites.includes(String(r.id))?'Remove favorite':'Save favorite',()=>{let id=String(r.id);data.favorites=data.favorites.includes(id)?data.favorites.filter(x=>x!==id):[...data.favorites,id];save();$('modal').close();render()}));
  let isPrivate=data.customRecipes.some(x=>String(x.id)===String(r.id));
- if(r.historical)actions.append(btn('Adapt as private recipe',()=>editRecipe(r,{adaptHistorical:true})));
- else actions.append(btn('Edit or complete recipe',()=>editRecipe(r)),btn('Propose to public catalog',()=>proposeRecipe(r)));
+ if(r.historical)actions.append(btn('Adapt recipe',()=>editRecipe(r,{adaptHistorical:true})),btn('Suggest correction',()=>editRecipe(r)));
+ else actions.append(btn('Edit or complete recipe',()=>editRecipe(r)),btn('Submit correction',()=>proposeRecipe(r,{targetId:String(r.id).startsWith('custom-')?r.targetId:String(r.id)})));
  actions.append(btn(isPrivate?'Remove private recipe or edit':'Hide from my recipes',()=>{
   if(!confirm(isPrivate?'Remove this private recipe or correction?':'Hide this recipe on your profile?'))return;
   data.customRecipes=data.customRecipes.filter(x=>String(x.id)!==String(r.id));
   if(!isPrivate||base.some(x=>String(x.id)===String(r.id))||importedCatalog.some(x=>String(x.id)===String(r.id))||communityCatalog.some(x=>String(x.id)===String(r.id)))data.hiddenRecipes=[...new Set([...data.hiddenRecipes,String(r.id)])];
   data.favorites=data.favorites.filter(id=>String(id)!==String(r.id));
   for(let date of Object.keys(data.plan))if(String(data.plan[date])===String(r.id))delete data.plan[date];
-  save();$('modal').close();render();toast('Removed from your profile');
+  rebuildIngredientNetwork();save();$('modal').close();render();toast('Removed from your profile');
  }));
  if(isPrivate&&String(r.id).startsWith('custom-')){} 
  d.append(actions);
- let relatedPool=allRecipes(!!r.historical).filter(x=>String(x.id)!==String(r.id)&&!!x.historical===!!r.historical&&!x.catalog&&x.steps);
+ let relatedPool=allRecipes().filter(x=>String(x.id)!==String(r.id)&&!x.catalog&&(x.steps||x.detailFile));
  let common=new Set(['salt','water','oil','vegetable oil','olive oil','black pepper','pepper']);
  let ingredients=new Set(r.ingredients.flatMap(Kitchen.ingredientKeys).filter(k=>!common.has(k))),fac=ChichaIntel.recipeFacets(r);
  let relatedRecipes=relatedPool.map(x=>{
   let shared=[...new Set(x.ingredients.flatMap(Kitchen.ingredientKeys).filter(k=>ingredients.has(k)))];
+  if(shared.length<2)return {x,shared,score:0};
   let xf=ChichaIntel.recipeFacets(x),sameCuisine=xf.cuisines.some(c=>c!=='Unspecified'&&fac.cuisines.includes(c));
   let sameCourse=xf.courses.some(c=>c!=='Uncategorized'&&fac.courses.includes(c));
   return {x,shared,score:shared.length*3+(sameCuisine?2:0)+(sameCourse?1:0)};
@@ -329,7 +364,7 @@ function reviewCooking(r){
 // A private recipe keeps ingredient amounts separate from names so pantry matching remains reliable.
 function editRecipe(existing=null,options={}){
  let d=modal(options.adaptHistorical?'Adapt historical recipe':options.imported?'Review imported recipe':existing?'Edit or complete recipe':'New recipe');
- if(options.adaptHistorical)d.append(el('p','Create a private adaptation. Review measurements, modern food safety and the original source before saving.','muted'));
+ if(options.adaptHistorical)d.append(el('p','Review measurements, modern food safety and the original source before sharing an adaptation.','muted'));
  let name=field(d,'Recipe name'),fa=field(d,'Persian name (optional)'),cuisineField=field(d,'Cuisine (optional)'),time=field(d,'Minutes','number');
  name.value=existing?.name||'';fa.value=existing?.fa||'';cuisineField.value=existing?.type||'';time.value=existing?.time||'';
  d.append(el('h3','Food labels'),el('p','Choose any that apply. Add your own labels below.','muted'));
@@ -347,7 +382,7 @@ function editRecipe(existing=null,options={}){
   tags.value=combined.join(', ');hint.textContent='Suggestions added. Remove any labels that do not fit.';
  }
  d.append(btn('Suggest labels from recipe',suggestLabels,'pill'),hint);
- let autoBox=choiceButton('Automatic labels',!existing||!!options.imported);
+ let autoBox=choiceButton('Automatic labels',true);
  d.append(autoBox);
  let tags=field(d,'Additional labels, comma separated');
  tags.value=(existing?.tags||[]).filter(t=>!ChichaIntel.courseNames.includes(t)).join(', ');
@@ -364,11 +399,23 @@ function editRecipe(existing=null,options={}){
  d.append(el('h3','Ingredients'),el('p','Enter each ingredient separately. Amounts are optional.','muted'));
  let rows=el('div'),fields=[];
  function addRow(ingredient='',amount=''){
-  let line=el('div',null,'filters'),n=el('input'),q=el('input'),entry={n,q,line},hints=el('div',null,'suggestions');
+  let line=el('div',null,'filters'),n=el('input'),q=el('input'),hints=el('div',null,'suggestions');
+  let extra=el('details',null,'ingredient-labels'),faName=el('input'),category=el('select'),tagInput=el('input');
+  let entry={n,q,line,extra,faName,category,tagInput};
   n.placeholder='Ingredient / ماده غذایی';n.value=ingredient;n.setAttribute('aria-label','Ingredient');
   q.placeholder='Amount, e.g. 2 cups';q.value=amount;q.setAttribute('aria-label','Amount');
-  suggest(n,hints,v=>{n.value=v});line.append(n,q,btn('Remove',()=>{fields=fields.filter(x=>x!==entry);line.remove();hints.remove()}));
-  rows.append(line,hints);fields.push(entry);
+  faName.placeholder='Persian name or alias';faName.setAttribute('aria-label','Persian ingredient name');tagInput.placeholder='Tags, comma separated';tagInput.setAttribute('aria-label','Ingredient tags');
+  category.setAttribute('aria-label','Ingredient category');
+  let auto=el('option','Automatic category');auto.value='';category.append(auto);
+  for(let c of [...new Set(ChichaIntel.bank.map(x=>x.category))].sort()){
+   let opt=el('option',c);opt.value=c;category.append(opt);
+  }
+  let meta=existing?.ingredientMeta?.[ingredient]||{};
+  faName.value=meta.fa||'';category.value=meta.category||'';tagInput.value=(meta.tags||[]).join(', ');
+  extra.append(el('summary','Ingredient labels'),faName,category,tagInput);
+  suggest(n,hints,v=>{n.value=v;let info=ChichaIntel.classify(v);if(!faName.value)faName.value=info.fa||''});
+  line.append(n,q,btn('Remove',()=>{fields=fields.filter(x=>x!==entry);line.remove();hints.remove();extra.remove()}));
+  rows.append(line,hints,extra);fields.push(entry);
  }
  if(existing?.ingredients.length)existing.ingredients.forEach((v,i)=>addRow(v,existing.amounts?.[i]||''));else addRow();
  d.append(rows,btn('Add ingredient',()=>addRow()));
@@ -377,40 +424,75 @@ function editRecipe(existing=null,options={}){
  method.placeholder='Cooking steps, temperatures and timing';method.value=existing?.steps||'';
  persianMethod.placeholder='Optional Persian instructions';persianMethod.value=existing?.faSteps||'';
  d.append(el('h3','Cooking method'),method,el('h3','Persian method (optional)'),persianMethod);
- d.append(btn('Save recipe',()=>{
+ let publicTarget=options.adaptHistorical||options.imported?null:
+  (existing?.targetId||((existing?.id&&!String(existing.id).startsWith('custom-'))?String(existing.id):null));
+ let draftId=String(existing?.id||'').startsWith('custom-')?existing.id:'custom-'+crypto.randomUUID();
+ function buildRecipe(){
   let entries=fields.filter(x=>x.n.value.trim()),title=name.value.trim();
-  if(!title||!entries.length){toast('Add a name and at least one ingredient');return}
+  if(!title||!entries.length){toast('Add a name and at least one ingredient');return null}
   let url=reference.value.trim();
-  if(url&&!/^https?:\/\//i.test(url)){toast('Use an http or https source URL.');return}
-  if(checkDuplicates().length&&!confirm('A similar recipe already exists. Save this as a separate recipe?'))return;
+  if(url&&!Kitchen.safeUrl(url)){toast('Use an http or https source URL.');return null}
   let proposed=ChichaIntake.labels({name:title,fa:fa.value,type:cuisineField.value,ingredients:entries.map(x=>x.n.value.trim()),tags:[]},ChichaIntel);
   let chosen=checks.filter(([t,i])=>i.checked||(autoBox.checked&&!touchedCourses.has(t)&&proposed.courses.includes(t))).map(([t])=>t);
-  let recipe={id:options.adaptHistorical?'custom-'+crypto.randomUUID():(existing?.id||'custom-'+crypto.randomUUID()),name:title,fa:fa.value.trim(),type:cuisineField.value.trim()||'Personal',time:Number(time.value)>0?Math.round(Number(time.value)):null,reference:url,source:existing?.source||null,
-   ingredients:entries.map(x=>x.n.value.trim()),amounts:entries.map(x=>x.q.value.trim()),steps:method.value.trim(),faSteps:persianMethod.value.trim(),
-   tags:[...new Set([...chosen,...tags.value.split(',').map(x=>x.trim()).filter(Boolean),...(autoBox.checked?proposed.groups:[])])]};
-  data.hiddenRecipes=data.hiddenRecipes.filter(id=>id!==String(recipe.id));
+  return {id:draftId,...(publicTarget?{targetId:publicTarget}:{}),name:title,fa:fa.value.trim(),type:cuisineField.value.trim()||'Personal',time:Number(time.value)>0?Math.round(Number(time.value)):null,reference:url,source:existing?.source||null,
+   ingredients:entries.map(x=>x.n.value.trim()),amounts:entries.map(x=>x.q.value.trim()),
+   ingredientMeta:Kitchen.ingredientMeta(Object.fromEntries(entries.map(x=>{
+    let n=x.n.value.trim(),info=ChichaIntel.classify(n);
+    return [n,{fa:x.faName.value.trim()||info.fa||'',category:x.category.value||info.category||'Unclassified',tags:x.tagInput.value.split(/[,،]/).map(t=>t.trim()).filter(Boolean)}];
+   }))),steps:method.value.trim(),faSteps:persianMethod.value.trim(),
+   tags:[...new Set([...chosen,...tags.value.split(/[,،]/).map(x=>x.trim()).filter(Boolean),...(autoBox.checked?proposed.groups:[])])]};
+ }
+ d.append(el('p','Shared submissions go to the public recipe databank after maintainer review. Your pantry, plans and profile stay private.','muted'));
+ d.append(btn(publicTarget?'Submit correction to databank':'Submit to shared databank',()=>{
+  let recipe=buildRecipe();if(!recipe)return;
+  if(!recipe.steps){toast('Add cooking instructions before submitting.');return}
+  proposeRecipe(recipe,{targetId:publicTarget});
+ },'primary'),btn('Save private draft',()=>{
+  if(!session){toast('Sign in to save a private draft.');return}
+  let recipe=buildRecipe();if(!recipe)return;
   let index=data.customRecipes.findIndex(x=>x.id===recipe.id);
   if(index<0)data.customRecipes.push(recipe);else data.customRecipes[index]=recipe;
-  save();$('modal').close();render();toast('Recipe saved to your profile');
+  rebuildIngredientNetwork();save();$('modal').close();render();toast('Private draft saved');
   if(options.onSaved)options.onSaved();
- },'primary'));
+ },'choice'));
 }
+
 // Parse locally, then let the user review each recipe before anything is saved.
 // Public proposals contain only the fields explicitly shown in the preview.
-function proposeRecipe(r){
- let d=modal('Propose a public recipe');
- let payload={id:String(r.id).startsWith('custom-')?'community-'+String(r.id).slice(7):String(r.id),name:r.name,fa:r.fa||'',type:r.type||'Other',time:r.time||null,ingredients:r.ingredients,amounts:r.amounts||[],steps:r.steps||'',faSteps:r.faSteps||'',tags:r.tags||[],reference:r.reference||''};
- d.append(el('p','This proposal will be public on GitHub. Review every field. Pantry, shopping and profile data are excluded. A maintainer must approve it.'));
- let preview=el('pre',JSON.stringify(payload,null,2));d.append(preview);
- let box=choiceButton('I have permission to share this recipe publicly',false);
- d.append(box,btn('Open GitHub proposal',()=>{
-  if(!box.checked){toast('Confirm public sharing first');return}
-  if(!payload.steps.trim()){toast('Add cooking instructions before proposing');return}
-  let body='Recipe proposal\n\n\u0060\u0060\u0060json\n'+JSON.stringify(payload,null,2)+'\n\u0060\u0060\u0060';
-  let url='https://github.com/Massimu/ChiChakunam/issues/new?'+new URLSearchParams({title:'Recipe proposal: '+payload.name,body});
-  if(url.length>7500){toast('Proposal too long for a link. Copy the preview and open a GitHub issue.');return}
+function proposeRecipe(r,options={}){
+ let d=modal('Submit to shared databank');
+ let target=options.targetId||r.targetId||null;
+ let payload={operation:target?'update':'add',...(target?{targetId:target}:{}),name:r.name,fa:r.fa||'',type:r.type||'Other',time:r.time||null,
+  ingredients:r.ingredients,amounts:r.amounts||[],ingredientMeta:Kitchen.ingredientMeta(r.ingredientMeta),steps:r.steps||'',faSteps:r.faSteps||'',tags:r.tags||[],reference:r.reference||'',
+  source:r.source?Object.fromEntries(['url','history','archive','credit','license','changes','translated'].filter(k=>r.source[k]!=null).map(k=>[k,r.source[k]])):null};
+ if(!payload.steps.trim()){d.append(el('p','Add cooking instructions before submitting.','muted'),btn('Edit recipe',()=>editRecipe(r),'primary'));return}
+ d.append(el('p','This opens a public GitHub issue for maintainer review. Only the recipe shown below is included. No pantry, plans, credentials or profile data are sent.','muted'));
+ let json=JSON.stringify(payload,null,2),preview=el('pre',json);d.append(preview);
+ let consent=choiceButton('I have permission to share this recipe publicly',false);
+ let body='Recipe proposal\n\n\u0060\u0060\u0060json\n'+json+'\n\u0060\u0060\u0060';
+ let baseUrl='https://github.com/Massimu/ChiChakunam/issues/new';
+ let url=baseUrl+'?'+new URLSearchParams({title:(target?'Recipe correction: ':'Recipe proposal: ')+payload.name,body});
+ d.append(consent,btn('Open GitHub submission',()=>{
+  if(!consent.checked){toast('Confirm public sharing first');return}
+  if(url.length>7500){toast('Copy the recipe JSON and paste it into a new GitHub issue.');window.open(baseUrl,'_blank','noopener,noreferrer');return}
   window.open(url,'_blank','noopener,noreferrer');
- },'primary'));
+ },'primary'),btn('Copy submission JSON',async()=>{
+  try{await navigator.clipboard.writeText(body);toast('Submission copied')}
+  catch{let box=el('textarea');box.value=body;d.append(box);box.select()}
+ },'choice'));
+}
+
+function openPrivateDrafts(){
+ let d=modal('Private recipe drafts');
+ d.append(el('p','Drafts stay in your encrypted profile until you explicitly submit them to the shared databank.','muted'));
+ if(!data.customRecipes.length)d.append(el('p','No private drafts.','empty'));
+ for(let r of data.customRecipes){
+  let card=el('div',null,'card');
+  card.append(el('h3',r.name),btn('Edit or submit',()=>editRecipe(r),'primary'),btn('Remove draft',()=>{
+   if(!confirm('Remove this private draft? Shared recipes will remain.'))return;
+   data.customRecipes=data.customRecipes.filter(x=>x.id!==r.id);rebuildIngredientNetwork();save();openPrivateDrafts();render();
+  },'choice'));d.append(card);
+ }
 }
 function importRecipes(){
  let d=modal('Import recipes');
@@ -457,10 +539,10 @@ function recipeCard(r){
  meta.append(el('span',facets.courses[0]||r.type||'Recipe','pill'));
  let cuisine=facets.cuisines.find(c=>c!=='Unspecified');if(cuisine)meta.append(el('span',cuisine,'pill'));
  if(r.time)meta.append(el('span',r.time+' min','muted'));
- if(r.historical)meta.append(el('span','Historical · review first','pill warn'));
+ 
  body.append(meta,el('h3',r.name));
  if(r.fa)body.append(el('p',r.fa,'persian'));
- let status=r.historical?'Historical method · review before cooking':r.missing.length?r.missing.length+' ingredients needed':r.catalog?'Ingredients matched':'Ready to cook';
+ let status=r.historical?'Review method before cooking':r.missing.length?r.missing.length+' ingredients needed':r.catalog?'Ingredients matched':'Ready to cook';
  if(!available().length)status='Add pantry items to match';
  body.append(el('p',status,r.missing.length?'match-note':'match-ready'));
  let note=recipeNote(r);if(note?.rating)body.append(el('span','Your rating · '+note.rating+'/5','pill'));
@@ -521,7 +603,7 @@ function showUseSoon(){
 // The studio keeps its draft in the dialog until explicitly saved. No private
 // preferences or shopping changes are sent to a public catalog.
 function openMealStudio(){
- let prefs=MealStudio.preferences(data.preferences),d=modal('Meal studio'),pool=allRecipes();
+ let prefs=MealStudio.preferences(data.preferences),d=modal('Meal studio'),pool=allRecipes().filter(r=>!r.historical);
  d.className='meal-studio-content';
  let facets=new Map(pool.map(r=>[String(r.id),ChichaIntel.recipeFacets(r)]));
  let results=el('div',null,'studio-results'),summary=el('p','','muted'),limit=8,previous=null,random=null;
@@ -668,8 +750,8 @@ function renderDashboard(list){
  shelf.append(heading,cards);
  let collection=el('section',null,'card collection-overview');
  collection.append(el('span','RECIPE LIBRARY','eyebrow'),el('h3','Explore the full collection'),
-  el('p',list.filter(r=>!r.catalog&&!r.historical).length+' recipes with methods loaded. Historical recipes are available separately.','muted'),
-  btn('Browse recipes',()=>go('recipes'),'choice'),btn('Explore historical archive',()=>openArchive(),'choice'));
+  el('p',list.length+' searchable recipes and guides in one library.','muted'),
+  btn('Browse all recipes',()=>go('recipes'),'choice'),btn('Add to shared databank',()=>editRecipe(),'choice'));
  if(catalogStatus.startsWith('Partial')||catalogStatus.includes('unavailable'))
   collection.append(btn('Retry loading catalog',()=>loadCollection(),'choice'));
  shelf.append(collection);
@@ -680,7 +762,7 @@ function renderDashboard(list){
   btn('Use soon · '+soon.length,showUseSoon,'choice'));
 }
 function recipeById(id){
- return allRecipes(true).find(r=>String(r.id)===String(id)||String(r.id)==='starter-'+String(id));
+ return allRecipes().find(r=>String(r.id)===String(id)||String(r.id)==='starter-'+String(id));
 }
 function planRecipe(r,date=today()){
  let d=modal('Plan · '+r.name),input=field(d,'Meal date','date');
@@ -695,7 +777,7 @@ function planRecipe(r,date=today()){
 function choosePlanRecipe(day){
  let d=modal('Choose a meal'),input=el('input'),results=el('div',null,'plan-search-results');
  input.placeholder='Search recipes in English or Persian';input.setAttribute('aria-label','Search recipes');
- let pool=allRecipes().filter(r=>!r.catalog&&r.steps);
+ let pool=allRecipes().filter(r=>!r.catalog&&!r.historical&&r.steps);
  function draw(){
   let matches=pool.filter(r=>Kitchen.search(recipeText(r),input.value));
   results.replaceChildren(...matches.slice(0,20).map(r=>btn(r.name+(r.fa?' · '+r.fa:''),()=>planRecipe(r,day),'choice')));
@@ -816,13 +898,13 @@ function renderHistory(v){
 function render(){
  refreshPending=false;
  let notice=$('view-update');if(notice&&!appUpdate)notice.style.visibility='hidden';
- $('hero').hidden=tab!=='discover'||pantryFocused||selectionMode||focusedDiscovery;$('home-shelf').hidden=$('hero').hidden;let list=ranked();$('stats').replaceChildren(...[[data.pantry.length,'pantry items'],[list.filter(r=>!r.catalog&&!r.missing.length).length,'ready meals'],[data.shopping.length,'shopping items']].map(([n,t])=>el('span',n+' '+t,'stat')));if(tab==='discover'&&!pantryFocused&&!selectionMode&&!focusedDiscovery)renderDashboard(list);
+ $('hero').hidden=tab!=='discover'||pantryFocused||selectionMode||focusedDiscovery;$('home-shelf').hidden=$('hero').hidden;let list=ranked();$('stats').replaceChildren(...[[data.pantry.length,'pantry items'],[list.filter(r=>!r.catalog&&!r.historical&&!r.missing.length).length,'ready meals'],[data.shopping.length,'shopping items']].map(([n,t])=>el('span',n+' '+t,'stat')));if(tab==='discover'&&!pantryFocused&&!selectionMode&&!focusedDiscovery)renderDashboard(list);
  document.querySelectorAll('#nav button').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});let v=$('view');v.replaceChildren();
  if(tab==='discover'||tab==='recipes'){
  if(tab==='discover'&&(focusedDiscovery||pantryFocused||selectionMode))v.append(btn('← Kitchen dashboard',()=>go('discover'),'back-dashboard'));
  v.append(el('h2',tab==='discover'?'Find a meal':'Recipe collection'));if(tab==='discover'&&!data.pantry.length&&!selectionMode)v.append(el('p','Add pantry items or choose ingredients below to personalize your results.','muted'));if(tab==='discover')v.append(picker(),el('p',pantryFocused?'Matching your saved pantry'+(selected.length?' and selected extras':''):selectionMode?(includePantry?'Matching selected ingredients and saved pantry':'Matching selected ingredients only'):'Matching your saved pantry','muted'));if(tab==='recipes'&&data.hiddenRecipes.length)v.append(btn('Restore hidden recipes · '+data.hiddenRecipes.length,()=>{
   if(confirm('Restore all recipes hidden on this profile?')){data.hiddenRecipes=[];save();render()}
- }));if(tab==='discover')v.append(el('h2','Recipe matches'));if(tab==='recipes')v.append(btn('Favorites',()=>{favoritesOnly=!favoritesOnly;render()},favoritesOnly?'primary':''),btn('Add your recipe',()=>editRecipe()),btn('Import or paste recipes',()=>importRecipes(),'primary'));let f=el('div',null,'recipe-search'),s=el('input');
+ }));if(tab==='discover')v.append(el('h2','Recipe matches'));if(tab==='recipes')v.append(btn('Favorites',()=>{favoritesOnly=!favoritesOnly;render()},favoritesOnly?'primary':''),btn('Add to shared databank',()=>editRecipe(),'primary'),btn('Private drafts · '+data.customRecipes.length,openPrivateDrafts),btn('Import or paste recipes',()=>importRecipes(),'primary'));let f=el('div',null,'recipe-search'),s=el('input');
  s.placeholder='Search dishes or ingredients';s.value=query;bindDraft(s,tab+'-search');s.setAttribute('aria-label','Search recipes');
  let facetMap=new Map(list.map(r=>[String(r.id),ChichaIntel.recipeFacets(r)]));
  let cuisineNames=[...new Set([...facetMap.values()].flatMap(f=>f.cuisines))].sort();
@@ -847,12 +929,7 @@ function render(){
   let timeChoice=selectField('Cooking time',[15,30,45,60,120].map(x=>[x,x===120?'Any time':'Up to '+x+' min']),maxTime);
   let order=selectField('Sort by',['Best match','Fewest missing','Use soon','More variety'].map(x=>[x,x]),sortMode);
   let availableChoice=choiceButton('Ready to cook',ready),nearChoice=choiceButton('Up to 2 missing',nearOnly);
-  let archiveChoice=choiceButton('Include historical archive',includeHistorical);
-  d.append(availableChoice,nearChoice,archiveChoice,el('p','Historical methods may need adaptation. The archive is downloaded on first use.','muted'),btn('Apply filters',async()=>{
-   if(archiveChoice.checked&&!historicalCatalog.length){
-    try{await loadHistorical();}catch(e){toast('Archive unavailable. Check your connection and retry.');return}
-   }
-   includeHistorical=archiveChoice.checked;
+  d.append(availableChoice,nearChoice,btn('Apply filters',()=>{
    cuisineFilter=cuisineDraft;maxTime=Number(timeChoice.value);sortMode=order.value;
    ready=availableChoice.checked;nearOnly=nearChoice.checked;$('modal').close();render();
   },'primary'));
@@ -915,15 +992,14 @@ function render(){
   for(let t of courseFilter)activeFilters.append(btn('Category: '+t+' ×',()=>{courseFilter.delete(t);updateCategoryButtons();draw()},'choice'));
   for(let t of cuisineFilter)activeFilters.append(btn('Cuisine: '+t+' ×',()=>{cuisineFilter.delete(t);draw()},'choice'));
   if(soonOnly)activeFilters.append(btn('Use soon ×',()=>{soonOnly=false;draw()},'choice'));
-  if(includeHistorical)activeFilters.append(btn('Historical archive ×',()=>{includeHistorical=false;render()},'choice'));
-  if(courseFilter.size||cuisineFilter.size||ready||nearOnly||soonOnly||includeHistorical||maxTime!==120){
+  if(courseFilter.size||cuisineFilter.size||ready||nearOnly||soonOnly||maxTime!==120){
    activeFilters.append(btn('Clear filters',()=>{
-    courseFilter.clear();cuisineFilter.clear();ready=false;nearOnly=false;soonOnly=false;includeHistorical=false;readyButton.checked=false;nearButton.checked=false;
+    courseFilter.clear();cuisineFilter.clear();ready=false;nearOnly=false;soonOnly=false;readyButton.checked=false;nearButton.checked=false;
     if(maxTime!==120){maxTime=120;render();return}
     updateCategoryButtons();draw();
    }));
   }
-  filterButton.textContent=cuisineFilter.size?'Filters · '+cuisineFilter.size:'Filters';categoryMenu.textContent=courseFilter.size?'Categories · '+courseFilter.size:'All categories';let found=list.filter(r=>(tab!=='recipes'||!favoritesOnly||data.favorites.includes(String(r.id)))&&ChichaIntel.matchesFacets(facetMap.get(String(r.id)),courseFilter,cuisineFilter)&&(!pantryFocused||r.matched>0)&&(!selectionMode||r.selectionMatches>0||(includePantry&&r.matched>0))&&(!soonOnly||r.soonItems.length>0)&&(!ready||(!r.catalog&&!r.historical&&!!r.steps&&!r.missing.length))&&(!nearOnly||r.missing.length<=2)&&(maxTime===120||(!r.catalog&&r.time&&r.time<=maxTime))&&Kitchen.search(recipeText(r),query));filtered=found;randomButton.disabled=!found.length;resultCount.textContent=found.length+' recipes'+(includeHistorical?' · including historical archive':'')+' · '+catalogStatus;grid.replaceChildren(...found.slice(0,48).map(recipeCard));if(found.length>48){let offset=48;let more=btn('Show more · '+(found.length-offset)+' remaining',()=>{grid.append(...found.slice(offset,offset+48).map(recipeCard));offset+=48;if(offset>=found.length)more.remove();else more.textContent='Show more · '+(found.length-offset)+' remaining'});grid.append(more)}if(!found.length)grid.append(el('p','No matches. Check your pantry or adjust the filters.','empty'),btn('Browse all recipes',()=>{selectionMode=false;pantryFocused=false;selected=[];go('recipes')},'primary'))}
+  filterButton.textContent=cuisineFilter.size?'Filters · '+cuisineFilter.size:'Filters';categoryMenu.textContent=courseFilter.size?'Categories · '+courseFilter.size:'All categories';let found=list.filter(r=>(tab!=='recipes'||!favoritesOnly||data.favorites.includes(String(r.id)))&&ChichaIntel.matchesFacets(facetMap.get(String(r.id)),courseFilter,cuisineFilter)&&(!pantryFocused||r.matched>0)&&(!selectionMode||r.selectionMatches>0||(includePantry&&r.matched>0))&&(!soonOnly||r.soonItems.length>0)&&(!ready||(!r.catalog&&!r.historical&&!!r.steps&&!r.missing.length))&&(!nearOnly||r.missing.length<=2)&&(maxTime===120||(!r.catalog&&r.time&&r.time<=maxTime))&&Kitchen.search(recipeText(r),query));filtered=found;randomButton.disabled=!found.length;resultCount.textContent=found.length+' recipes · '+catalogStatus;grid.replaceChildren(...found.slice(0,48).map(recipeCard));if(found.length>48){let offset=48;let more=btn('Show more · '+(found.length-offset)+' remaining',()=>{grid.append(...found.slice(offset,offset+48).map(recipeCard));offset+=48;if(offset>=found.length)more.remove();else more.textContent='Show more · '+(found.length-offset)+' remaining'});grid.append(more)}if(!found.length)grid.append(el('p','No matches. Check your pantry or adjust the filters.','empty'),btn('Browse all recipes',()=>{selectionMode=false;pantryFocused=false;selected=[];go('recipes')},'primary'))}
  // Typing only updates a small suggestion list. The result grid stays in place
  // until the user explicitly searches, avoiding keyboard/scroll jumps on phones.
  let searchTimer,composing=false;
@@ -1059,7 +1135,7 @@ function profileFields(d){
     try{await ChichaDevice.remember({username:name,id:share,pin:p,repo:repoName,token:t});remembered=true}
     catch(e){toast('Device could not be remembered: '+e.message)}
    }
-   session={id:share,pin:p,username:name,remembered};connection={repo:repoName,token:t};data=Kitchen.normalize(initial);
+   session={id:share,pin:p,username:name,remembered};connection={repo:repoName,token:t};data=Kitchen.normalize(initial);rebuildIngredientNetwork();
    baseline=remote?JSON.parse(JSON.stringify(remote.value.kitchen)):null;lastSynced=null;
    if(remembered&&baseline){try{await ChichaDevice.saveBaseline(name,baseline)}catch{}}
    pin.value=token.value=pairing.value='';$('profile-modal').close();$('profile-btn').textContent=name;profileStatus('Connected · syncing','pending');loadSyncStamp(share);render();scheduleSync();
@@ -1079,7 +1155,7 @@ async function resumeDevice(){
   if(!local||local.username!==saved.username)throw Error('Remembered local profile is unavailable.');
   let checkpoint=await ChichaDevice.readBaseline(saved.username);
   session={id:saved.id,pin:saved.pin,username:saved.username,remembered:true};
-  connection={repo:saved.repo,token:saved.token};data=Kitchen.normalize(local.kitchen);data.profileId=saved.id;baseline=checkpoint;
+  connection={repo:saved.repo,token:saved.token};data=Kitchen.normalize(local.kitchen);data.profileId=saved.id;baseline=checkpoint;rebuildIngredientNetwork();
   $('profile-btn').textContent=saved.username;profileStatus(navigator.onLine?'Restored · syncing':'Restored · offline',navigator.onLine?'pending':'offline');await loadSyncStamp(saved.id);render();if(navigator.onLine)syncKitchen();return true;
  }catch(e){console.warn('Device restore unavailable',e);return false}
 }
@@ -1110,7 +1186,7 @@ $('profile-btn').onclick=()=>{
  }),btn('Lock profile',async()=>{await lockSession()}));
 };
 async function lockSession(){
-  await saveQueue.catch(()=>{});try{await ChichaDevice.lock()}catch{}clearTimeout(syncTimer);firstDirtyAt=0;syncStamp=null;connection=null;session=null;baseline=null;pantryFocused=false;drafts.clear();data=Kitchen.blank();selected=[];selectionMode=false;$('modal').close();$('profile-btn').textContent='Sign in';profileStatus('Locked','locked');render();openProfile();
+  await saveQueue.catch(()=>{});try{await ChichaDevice.lock()}catch{}clearTimeout(syncTimer);firstDirtyAt=0;syncStamp=null;connection=null;session=null;baseline=null;pantryFocused=false;drafts.clear();data=Kitchen.blank();rebuildIngredientNetwork();selected=[];selectionMode=false;$('modal').close();$('profile-btn').textContent='Sign in';profileStatus('Locked','locked');render();openProfile();
 }
 // The normal backup experience is automatic. Recovery tools stay out of the
 // cooking workflow, and no private data is published to the public catalog.
@@ -1157,26 +1233,28 @@ async function loadCollection(){
    let group=await Promise.allSettled(paths.slice(i,i+4).map(p=>readCatalogFiles([p])));
    for(let r of group)if(r.status==='fulfilled')all.push(...r.value);else failures++;
   }
-  importedCatalog=all;catalogStatus=failures?'Partial catalog · reconnect to retry':'Catalog loaded';
+  importedCatalog=all;
+  try{
+   if(!Array.isArray(manifest?.index))throw Error('Missing index');
+   indexedCatalog=await readCatalogFiles(manifest.index);
+  }catch(e){failures++}
+  catalogStatus=failures?'Partial catalog · reconnect to retry':'Catalog loaded';rebuildIngredientNetwork();
  }catch(e){catalogStatus='Catalog unavailable';console.warn(e)}
  refreshCatalogView();
 }
-async function loadHistorical(){
- if(historicalCatalog.length)return historicalCatalog;
- if(!historyLoad)historyLoad=(async()=>{
-  let manifest=await getCatalogManifest(),rows=await readCatalogFiles(manifest.heritage.files);
-  historicalCatalog=rows;return rows;
- })().finally(()=>{historyLoad=null});
- return historyLoad;
-}
-async function openArchive(){
- let d=modal('Historical recipe archive'),status=el('p','Loading archive…','muted');d.append(status);
- try{
-  let rows=await loadHistorical();
-  if(!$('modal').open||status.isConnected===false)return;
-  status.textContent=rows.length+' historical recipes are ready to browse. Review original methods before cooking.';
-  d.append(btn('Browse historical archive',()=>{includeHistorical=true;$('modal').close();go('recipes')},'primary'));
- }catch(e){status.textContent='Could not load the archive. Connect to the internet and try again.'}
+async function hydrateRecipe(r){
+ if(!r.detailFile||r.steps)return r;
+ // Only allow paths from the published catalog manifest.
+ let manifest=await getCatalogManifest();
+ if(!manifest.heritage?.files.includes(r.detailFile))throw Error('Unknown recipe shelf');
+ if(!detailShelves.has(r.detailFile)){
+  let pending=readCatalogFiles([r.detailFile]).then(rows=>new Map(rows.map(x=>[String(x.id),x])))
+   .catch(e=>{detailShelves.delete(r.detailFile);throw e});
+  detailShelves.set(r.detailFile,pending);
+ }
+ let full=(await detailShelves.get(r.detailFile)).get(String(r.id));
+ if(!full)throw Error('Recipe not found');
+ return {...r,...full};
 }
 let installPrompt=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;let b=$('install');if(b)b.hidden=false});
@@ -1194,7 +1272,7 @@ if('serviceWorker'in navigator){
 async function loadCommunity(){
  try{let r=await fetch('community-recipes.json',{cache:'no-store'});if(!r.ok)return;let list=await r.json();if(!Array.isArray(list))return;
   let next=list.filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&Array.isArray(x.ingredients)&&x.ingredients.every(i=>typeof i==='string'));
-  if(JSON.stringify(next)!==JSON.stringify(communityCatalog)){communityCatalog=next;queueViewUpdate()}
+  if(JSON.stringify(next)!==JSON.stringify(communityCatalog)){communityCatalog=next;rebuildIngredientNetwork();refreshCatalogView()}
  }catch(e){console.warn('Public catalog unavailable',e)}
 }
 loadCommunity();setInterval(()=>{if(navigator.onLine)loadCommunity()},300000);
