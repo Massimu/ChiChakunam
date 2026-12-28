@@ -10,6 +10,20 @@ The weekly planner supports changing weeks, choosing or replacing a meal, and pr
 
 Cooking mode shows the method one step at a time and opens the existing pantry review before recording a cooked meal. All changes use the existing encrypted profile and automatic sync. Matching uses ingredient names and does not calculate quantities or certify dietary suitability. The planner stores one meal per date.
 
+## Expanded recipe library
+
+The library now loads the existing collection automatically when it is safe to update the visible page. Search and filters include the new shelves, and recipe details link to related dishes through shared ingredients and cuisine.
+
+- **World shelf** adds 486 distinct titles from [UniTools World Recipes](https://github.com/farcrak/unitools-recipes/tree/2f554073f7e730b18d707fe1164d18308f6ec16c), CC BY-SA 4.0. It includes English methods, ingredient quantities, base servings and times where supplied. German-cuisine entries are excluded.
+- **Persian table** adds 56 original home-style outlines with Persian names, English methods and ingredient lists. Quantities are not recorded for these outlines.
+- **Historical archive** adds 5,351 distinct titles from [Open Recipe Archive](https://github.com/AdamBouhmad/open-recipe-archive/tree/ae3bd2c009a8899dfe63b9166fa98ae3fa8041a8), whose sources are labeled public domain. The archive is optional and downloads on first use. Open **Discover → Explore historical archive**, or select **Include historical archive** in recipe filters. Historical methods can contain obsolete measures or practices. Review and adapt them privately before cooking. They are excluded from automatic meal suggestions and ready-to-cook filtering.
+
+New titles are deduplicated against the existing library and one another using normalized titles. Similar dishes with different names may remain. Course and cuisine labels support filtering; uncertain historical courses remain Uncategorized. Historical source and archive links appear in recipe details. No dietary or allergen safety is certified.
+
+The public datasets retain their respective licenses. The UniTools adaptations remain CC BY-SA 4.0 with attribution. Historical records retain the source author, book, year and archive link. The app does not download user data into the public catalog.
+
+To rebuild the expanded shelves, run `node scripts/build-expanded-catalog.cjs` with Node 18+ and internet access. Source revisions and Git blob checksums are pinned in `scripts/expanded-sources.json`. Run `node catalog-test.cjs` to validate counts, attribution, deduplication and loading. The historical shelves are cached after first use when browser storage permits.
+
 ## Meal studio and portion planning
 
 Open **Discover → Meal studio** to rank complete recipes by pantry coverage, dated ingredients, recent meals or preparation time. Combine cuisine and course selections, set a time limit and missing-ingredient limit, or exclude named ingredients. Save preferences to the encrypted profile to reuse them in weekly suggestions. A surprise pick respects the current filters and avoids an immediate repeat where possible.

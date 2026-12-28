@@ -1,0 +1,86 @@
+{
+  "world": {
+    "repo": "farcrak/unitools-recipes",
+    "commit": "2f554073f7e730b18d707fe1164d18308f6ec16c",
+    "path": "unitools-recipes-v1.json",
+    "blob": "1bde24df4bc51d49b5fe16200e7f5b2712fa940e"
+  },
+  "heritage": {
+    "repo": "AdamBouhmad/open-recipe-archive",
+    "commit": "ae3bd2c009a8899dfe63b9166fa98ae3fa8041a8",
+    "collections": [
+      {
+        "name": "cocina-mexicana",
+        "blob": "4de55f99f32d6f4319fc0ecc636cb500f7473771"
+      },
+      {
+        "name": "cocina-espanola",
+        "blob": "0ed1028f500d685d3ca42887fe098ff4a7772445"
+      },
+      {
+        "name": "japanese-kitchen",
+        "blob": "a6f32849184c2e3a46553ba1acd2e80c8ad2a68d"
+      },
+      {
+        "name": "filipino-kitchen",
+        "blob": "fb3f209b44c615a18c3a6fd609fef0dd5fcaaba3"
+      },
+      {
+        "name": "chinese-kitchen",
+        "blob": "61ff93e7b7b6d414e24dadc28e07288a399c8c3f"
+      },
+      {
+        "name": "victorian-britain",
+        "blob": "ee4b47baad0309aa7db67137b0edac47bd8c8b89"
+      },
+      {
+        "name": "jewish-kitchen",
+        "blob": "9a90390d5b96ad17280ffc1a7f13f648eff1135a"
+      },
+      {
+        "name": "cucina-italiana",
+        "blob": "81f846d3457570a7ad898b36528651cc43d69baf"
+      },
+      {
+        "name": "indian-kitchen",
+        "blob": "b3ffe69f1c8573d0bc01008941f06982353953e6"
+      },
+      {
+        "name": "ottoman-turkish",
+        "blob": "1dbd5b967895b72bc63caaae95b2cb7300a28c10"
+      },
+      {
+        "name": "west-indies",
+        "blob": "b0e9d30109c8dcc939f58d0b8a41063b3974808d"
+      },
+      {
+        "name": "louisiana-creole",
+        "blob": "6ef642962ce4b9e96f4bafdc4e2e4481607a2ec4"
+      },
+      {
+        "name": "cocina-argentina",
+        "blob": "3e698adce853b270b01a391dc8714dedae0452b6"
+      },
+      {
+        "name": "cocina-chilena",
+        "blob": "5d0ad9ef71545563c2957bcab84fec25227badf2"
+      },
+      {
+        "name": "cozinha-brasileira",
+        "blob": "bada33f1e51eda7e1544950af5d2eefdff448449"
+      },
+      {
+        "name": "cuisine-francaise",
+        "blob": "26d9e4293523c6c94b90b68f88d35a1d8b72bde9"
+      },
+      {
+        "name": "kuchnia-polska",
+        "blob": "ff20fef4a7e80cd58c88b0be0e7248e20f22ed65"
+      },
+      {
+        "name": "cocina-guatemalteca",
+        "blob": "00857b5006171468cc8dbfd7fcf51bd89bccafd7"
+      }
+    ]
+  }
+}

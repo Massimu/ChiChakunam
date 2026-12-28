@@ -87,11 +87,11 @@ setInterval(()=>syncKitchen(),300000);
 function toast(s){$('toast').textContent=s;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',2800)}
 function modal(title){let d=$('dialog');d.className='';d.replaceChildren(el('h2',title));if(!$('modal').open)$('modal').showModal();return d}
 $('close').onclick=()=>$('modal').close();
-let importedCatalog=[],communityCatalog=[];const base=[...ChichaPersian,...ChichaBakery,...ChichaHome,...ChichaCollection,...ChichaExtra,...ChichaCatalog.recipes,...starterRecipes.map(r=>({...r,id:'starter-'+r.id}))];
-function allRecipes(){let m=new Map();for(let r of [...base,...importedCatalog,...communityCatalog,...data.customRecipes])m.set(String(r.id),{...m.get(String(r.id)),...r,...(r.steps?{catalog:false}:{})});return [...m.values()].filter(r=>!data.hiddenRecipes.includes(String(r.id)))}
+let importedCatalog=[],communityCatalog=[],historicalCatalog=[],includeHistorical=false,historyLoad=null,catalogStatus='Loading collection…',catalogManifest=null;const base=[...ChichaPersian,...ChichaPersianTable,...ChichaBakery,...ChichaHome,...ChichaCollection,...ChichaExtra,...ChichaCatalog.recipes,...starterRecipes.map(r=>({...r,id:'starter-'+r.id}))];
+function allRecipes(withHistory=false){let m=new Map();for(let r of [...base,...importedCatalog,...communityCatalog,...(withHistory?historicalCatalog:[]),...data.customRecipes])m.set(String(r.id),{...m.get(String(r.id)),...r,...(r.steps?{catalog:false}:{})});return [...m.values()].filter(r=>!data.hiddenRecipes.includes(String(r.id)))}
 function today(){let d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 function available(){let pantry=data.pantry.filter(p=>!p.expiry||p.expiry>=today());return selectionMode?[...selected.map(Kitchen.item),...(includePantry?pantry:[])]:pantry}
-function ranked(){return Kitchen.recommend(allRecipes(),available(),data.cooked,today(),sortMode).map(r=>({...r,selectionMatches:selectionMode?Kitchen.rank([r],selected.map(Kitchen.item))[0].matched:0,searchText:recipeText(r)}))}
+function ranked(){return Kitchen.recommend(allRecipes(includeHistorical&&(tab==='recipes'||tab==='discover')),available(),data.cooked,today(),sortMode).map(r=>({...r,selectionMatches:selectionMode?Kitchen.rank([r],selected.map(Kitchen.item))[0].matched:0,searchText:recipeText(r)}))}
 const taxIndex=(globalThis.ChichaTaxonomy||[]).map(([en,fa,de,aliases,parents])=>({en,fa:fa[0]||'',aliases,parents,search:Kitchen.fold([en,...fa,...aliases].join(' '))}));
 function taxSuggest(q){let words=Kitchen.fold(q).split(' ').filter(Boolean);if(!words.length)return [];let out=[];for(let i of taxIndex){if(words.every(w=>i.search.includes(w)))out.push(i);if(out.length>=12)break}return out}
 function categoryFor(n){let classified=ChichaIntel.classify(n);if(classified.known||classified.category!=='Unclassified')return classified.category;let found=taxIndex.find(i=>Kitchen.fold(i.en)===Kitchen.fold(n)||i.fa&&Kitchen.fold(i.fa)===Kitchen.fold(n));if(found?.parents?.length)return found.parents[0];
@@ -100,8 +100,16 @@ function categoryFor(n){let classified=ChichaIntel.classify(n);if(classified.kno
 function bilingual(i){return i?[i.en,i.fa].filter(Boolean).join(' · '):''}
 let ingredientLabels=null;
 function ingredientText(name){if(!ingredientLabels){ingredientLabels=new Map(ChichaCatalog.ingredients.map(i=>[norm(i.en),bilingual(i)]));for(let i of taxIndex){if(i.fa&&!ingredientLabels.has(norm(i.en)))ingredientLabels.set(norm(i.en),i.en+' · '+i.fa)}}return ingredientLabels.get(norm(name))||name}
-const searchCache=new WeakMap();
-function recipeText(r){if(r.searchText)return r.searchText;if(searchCache.has(r))return searchCache.get(r);let value=[r.name,r.fa,r.type,...(r.tags||[]),...r.ingredients,...r.ingredients.map(ingredientText),...ChichaIntel.foodTags(r)].filter(Boolean).join(' ');searchCache.set(r,value);return value}
+const searchCache=new Map();
+function recipeText(r){
+ if(r.searchText)return r.searchText;
+ // Catalog records are copied for ranking. Cache by content so edits invalidate
+ // the index while repeated renders reuse the bilingual search text.
+ let signature=JSON.stringify([r.name,r.fa,r.type,r.tags,r.ingredients]),id=String(r.id),entry=searchCache.get(id);
+ if(entry?.signature===signature)return entry.text;
+ let value=[r.name,r.fa,r.type,...(r.tags||[]),...r.ingredients,...r.ingredients.map(ingredientText),...ChichaIntel.foodTags(r)].filter(Boolean).join(' ');
+ if(searchCache.size>16000)searchCache.clear();searchCache.set(id,{signature,text:value});return value;
+}
 // Do not rebuild suggestion lists while a mobile keyboard is composing text.
 function suggest(input,holder,onPick){
  let timer,composing=false;
@@ -180,9 +188,11 @@ function sourcePanel(d,r){
  if(r.source){
   add('Read original source ↗',r.source.url);
   add('Source revision history ↗',r.source.history);
+  add('Dataset attribution ↗',r.source.archive);
   if(r.source.credit)links.append(el('p',r.source.credit,'muted'));
   if(r.source.license==='CC BY-SA 4.0')add('CC BY-SA 4.0 license ↗','https://creativecommons.org/licenses/by-sa/4.0/');
   else if(r.source.license)links.append(el('p',r.source.license,'muted'));
+  if(r.source.changes)links.append(el('p',r.source.changes,'muted'));
   if(r.source.translated)links.append(el('p','English machine translation · adapted for display','muted'));
  }
  if(links.children.length)d.append(el('h3','Sources & attribution'),links);
@@ -204,12 +214,16 @@ function recipeDetail(r){
  r=Kitchen.rank([r],currentPantry())[0];let d=modal(r.name);d.className='recipe-detail';
  let p=new Set(currentPantry().map(i=>norm(i.name))),facets=ChichaIntel.recipeFacets(r);
  if(r.fa)d.append(el('p',r.fa,'persian'));
+ if(r.original&&!r.amounts?.length)d.append(el('p','Home-style outline · quantities are not recorded. Adjust to your taste and check cooking times.','muted'));
+ if(r.historical)d.append(el('p','Historical recipe. Original methods and measures may be outdated. Review ingredients, temperatures and safety before cooking. Adapt it privately first.','pill warn'));
  let badges=el('div',null,'detail-badges');
  for(let label of [...facets.courses,...facets.cuisines.filter(x=>x!=='Unspecified'),...(r.catalog?['Ingredient guide']:r.time?[r.time+' min']:[])])
   badges.append(el('span',label,'pill'));
  d.append(badges);
  let primary=el('div',null,'detail-primary');
- primary.append(btn('Cook this dish',()=>cookDish(r),'primary'),btn('Plan meal',()=>planRecipe(r)),btn('Adjust portions',()=>showPortions(r)),btn('Your notes',()=>editRecipeNote(r)));
+ if(r.historical)primary.append(btn('Adapt as private recipe',()=>editRecipe(r,{adaptHistorical:true}),'primary'));
+ else primary.append(btn('Cook this dish',()=>cookDish(r),'primary'),btn('Plan meal',()=>planRecipe(r)),btn('Adjust portions',()=>showPortions(r)));
+ primary.append(btn('Your notes',()=>editRecipeNote(r)));
  d.append(primary,el('h3','Ingredients'));
  let rows=el('div',null,'ingredient-rows');
  for(let [idx,i] of r.ingredients.entries()){
@@ -233,7 +247,8 @@ function recipeDetail(r){
  d.append(el('h3','Method'));let method=el('p',r.steps||(r.catalog?'Ingredient guide only. Add your own tested method.':'No instructions provided.'));d.append(method);if(r.faSteps){let fa=false;d.append(btn('فارسی / English',()=>{fa=!fa;method.textContent=fa?r.faSteps:r.steps;method.className=fa?'persian':''},'pill'))}let actions=el('div',null,'actions');
  actions.append(btn('Review shopping needs',()=>shoppingPreview(r.missing,'Shopping for '+r.name)));actions.append(btn(data.favorites.includes(String(r.id))?'Remove favorite':'Save favorite',()=>{let id=String(r.id);data.favorites=data.favorites.includes(id)?data.favorites.filter(x=>x!==id):[...data.favorites,id];save();$('modal').close();render()}));
  let isPrivate=data.customRecipes.some(x=>String(x.id)===String(r.id));
- actions.append(btn('Edit or complete recipe',()=>editRecipe(r)),btn('Propose to public catalog',()=>proposeRecipe(r)));
+ if(r.historical)actions.append(btn('Adapt as private recipe',()=>editRecipe(r,{adaptHistorical:true})));
+ else actions.append(btn('Edit or complete recipe',()=>editRecipe(r)),btn('Propose to public catalog',()=>proposeRecipe(r)));
  actions.append(btn(isPrivate?'Remove private recipe or edit':'Hide from my recipes',()=>{
   if(!confirm(isPrivate?'Remove this private recipe or correction?':'Hide this recipe on your profile?'))return;
   data.customRecipes=data.customRecipes.filter(x=>String(x.id)!==String(r.id));
@@ -243,10 +258,28 @@ function recipeDetail(r){
   save();$('modal').close();render();toast('Removed from your profile');
  }));
  if(isPrivate&&String(r.id).startsWith('custom-')){} 
- d.append(actions)}
+ d.append(actions);
+ let relatedPool=allRecipes(!!r.historical).filter(x=>String(x.id)!==String(r.id)&&!!x.historical===!!r.historical&&!x.catalog&&x.steps);
+ let common=new Set(['salt','water','oil','vegetable oil','olive oil','black pepper','pepper']);
+ let ingredients=new Set(r.ingredients.flatMap(Kitchen.ingredientKeys).filter(k=>!common.has(k))),fac=ChichaIntel.recipeFacets(r);
+ let relatedRecipes=relatedPool.map(x=>{
+  let shared=[...new Set(x.ingredients.flatMap(Kitchen.ingredientKeys).filter(k=>ingredients.has(k)))];
+  let xf=ChichaIntel.recipeFacets(x),sameCuisine=xf.cuisines.some(c=>c!=='Unspecified'&&fac.cuisines.includes(c));
+  let sameCourse=xf.courses.some(c=>c!=='Uncategorized'&&fac.courses.includes(c));
+  return {x,shared,score:shared.length*3+(sameCuisine?2:0)+(sameCourse?1:0)};
+ }).filter(x=>x.shared.length>=2).sort((a,b)=>b.score-a.score).slice(0,4);
+ if(relatedRecipes.length){
+  let links=el('div',null,'related-recipes');d.append(el('h3','Related recipes'));
+  for(let {x,shared} of relatedRecipes){
+   let card=btn('',()=>recipeDetail(x),'choice related-recipe');
+   card.append(el('strong',x.name),el('small','Shared ingredients: '+shared.slice(0,3).join(', '),'muted'));links.append(card);
+  }d.append(links);
+ }
+}
 // Cooking uses the saved pantry even when discovery used a temporary selection.
 function cookDish(r){
  let d=modal('Cooking · '+r.name);
+ if(r.historical){d.append(el('p','Review and adapt historical methods before cooking.','muted'),btn('Adapt privately',()=>editRecipe(r,{adaptHistorical:true}),'primary'));return}
  if(!r.steps||r.catalog){
   d.append(el('p','This recipe has no cooking method yet. Add one before starting.','muted'),
    btn('Add cooking method',()=>editRecipe(r),'primary'));return;
@@ -295,7 +328,8 @@ function reviewCooking(r){
 }
 // A private recipe keeps ingredient amounts separate from names so pantry matching remains reliable.
 function editRecipe(existing=null,options={}){
- let d=modal(options.imported?'Review imported recipe':existing?'Edit or complete recipe':'New recipe');
+ let d=modal(options.adaptHistorical?'Adapt historical recipe':options.imported?'Review imported recipe':existing?'Edit or complete recipe':'New recipe');
+ if(options.adaptHistorical)d.append(el('p','Create a private adaptation. Review measurements, modern food safety and the original source before saving.','muted'));
  let name=field(d,'Recipe name'),fa=field(d,'Persian name (optional)'),cuisineField=field(d,'Cuisine (optional)'),time=field(d,'Minutes','number');
  name.value=existing?.name||'';fa.value=existing?.fa||'';cuisineField.value=existing?.type||'';time.value=existing?.time||'';
  d.append(el('h3','Food labels'),el('p','Choose any that apply. Add your own labels below.','muted'));
@@ -351,7 +385,7 @@ function editRecipe(existing=null,options={}){
   if(checkDuplicates().length&&!confirm('A similar recipe already exists. Save this as a separate recipe?'))return;
   let proposed=ChichaIntake.labels({name:title,fa:fa.value,type:cuisineField.value,ingredients:entries.map(x=>x.n.value.trim()),tags:[]},ChichaIntel);
   let chosen=checks.filter(([t,i])=>i.checked||(autoBox.checked&&!touchedCourses.has(t)&&proposed.courses.includes(t))).map(([t])=>t);
-  let recipe={id:existing?.id||'custom-'+crypto.randomUUID(),name:title,fa:fa.value.trim(),type:cuisineField.value.trim()||'Personal',time:Number(time.value)>0?Math.round(Number(time.value)):null,reference:url,source:existing?.source||null,
+  let recipe={id:options.adaptHistorical?'custom-'+crypto.randomUUID():(existing?.id||'custom-'+crypto.randomUUID()),name:title,fa:fa.value.trim(),type:cuisineField.value.trim()||'Personal',time:Number(time.value)>0?Math.round(Number(time.value)):null,reference:url,source:existing?.source||null,
    ingredients:entries.map(x=>x.n.value.trim()),amounts:entries.map(x=>x.q.value.trim()),steps:method.value.trim(),faSteps:persianMethod.value.trim(),
    tags:[...new Set([...chosen,...tags.value.split(',').map(x=>x.trim()).filter(Boolean),...(autoBox.checked?proposed.groups:[])])]};
   data.hiddenRecipes=data.hiddenRecipes.filter(id=>id!==String(recipe.id));
@@ -419,11 +453,14 @@ function recipeCard(r){
  let kind=tags.some(t=>['Cakes','Desserts'].includes(t))?'bake':tags.includes('Soups')?'soup':tags.some(t=>['Salads','Appetizers','Side dishes'].includes(t))?'plate':'bowl';
  let art=el('img');art.src='art/'+kind+'.svg';art.alt='';art.loading='lazy';art.className='recipe-art';
  let body=el('div',null,'recipe-body'),meta=el('div',null,'recipe-meta');
- meta.append(el('span',ChichaIntel.recipeFacets(r).courses[0]||r.type||'Recipe','pill'));
+ let facets=ChichaIntel.recipeFacets(r);
+ meta.append(el('span',facets.courses[0]||r.type||'Recipe','pill'));
+ let cuisine=facets.cuisines.find(c=>c!=='Unspecified');if(cuisine)meta.append(el('span',cuisine,'pill'));
  if(r.time)meta.append(el('span',r.time+' min','muted'));
+ if(r.historical)meta.append(el('span','Historical · review first','pill warn'));
  body.append(meta,el('h3',r.name));
  if(r.fa)body.append(el('p',r.fa,'persian'));
- let status=r.missing.length?r.missing.length+' ingredients needed':r.catalog?'Ingredients matched':'Ready to cook';
+ let status=r.historical?'Historical method · review before cooking':r.missing.length?r.missing.length+' ingredients needed':r.catalog?'Ingredients matched':'Ready to cook';
  if(!available().length)status='Add pantry items to match';
  body.append(el('p',status,r.missing.length?'match-note':'match-ready'));
  let note=recipeNote(r);if(note?.rating)body.append(el('span','Your rating · '+note.rating+'/5','pill'));
@@ -539,7 +576,7 @@ function openMealStudio(){
 function portionPanel(r){
  let panel=el('section',null,'studio-controls'),base=el('input'),target=el('input'),preview=el('div',null,'studio-amounts');
  base.type=target.type='number';base.min=target.min='1';base.max=target.max='50';base.step=target.step='1';
- base.value=data.servingBases[String(r.id)]||'';target.value=data.preferences.servings;
+ base.value=data.servingBases[String(r.id)]||r.baseServings||'';target.value=data.preferences.servings;
  function label(text,i){let l=el('label',text);l.append(i);return l}
  function draw(){
   let b=Number(base.value),t=Number(target.value),valid=Number.isInteger(b)&&b>=1&&b<=50&&Number.isInteger(t)&&t>=1&&t<=50;
@@ -570,7 +607,7 @@ function sizedShopping(days){
   let n=el('input');n.type='number';n.min='1';n.max='50';n.step='1';n.value=m.servings;inputs.set(m.day,n);
   let l=el('label',m.day+' · '+m.recipe.name);l.append(n);d.append(l);
   let id=String(m.recipe.id);if(!yieldInputs.has(id)){
-   let b=el('input');b.type='number';b.min='1';b.max='50';b.step='1';b.value=data.servingBases[id]||'';b.placeholder='Unknown';
+   let b=el('input');b.type='number';b.min='1';b.max='50';b.step='1';b.value=data.servingBases[id]||m.recipe.baseServings||'';b.placeholder='Unknown';
    let bl=el('label','Original portions · '+m.recipe.name);bl.append(b);d.append(bl);yieldInputs.set(id,b);
   }
  }
@@ -585,7 +622,7 @@ function sizedShopping(days){
  },'primary');
  function generate(){
   for(let m of meals){let n=Number(inputs.get(m.day).value);if(!Number.isInteger(n)||n<1||n>50){toast('Enter valid portions for each meal.');return}m.servings=n}
-  let bases={...data.servingBases};for(let [id,i] of yieldInputs){let n=Number(i.value);if(Number.isInteger(n)&&n>=1&&n<=50)bases[id]=n;else delete bases[id]}
+  let bases={...Object.fromEntries(meals.filter(m=>Number.isInteger(m.recipe.baseServings)).map(m=>[String(m.recipe.id),m.recipe.baseServings])),...data.servingBases};for(let [id,i] of yieldInputs){let n=Number(i.value);if(Number.isInteger(n)&&n>=1&&n<=50)bases[id]=n;else delete bases[id]}
   rows=MealStudio.shopping(meals,currentPantry(),bases,today());chosen=new Set();preview.replaceChildren();
   let existing=new Set(data.shopping.map(norm));
   for(let row of rows){
@@ -629,6 +666,13 @@ function renderDashboard(list){
   card.append(el('span',subtitle,'shelf-caption'),el('strong',title),el('span','Explore →','shelf-link'));cards.append(card);
  }
  shelf.append(heading,cards);
+ let collection=el('section',null,'card collection-overview');
+ collection.append(el('span','RECIPE LIBRARY','eyebrow'),el('h3','Explore the full collection'),
+  el('p',list.filter(r=>!r.catalog&&!r.historical).length+' recipes with methods loaded. Historical recipes are available separately.','muted'),
+  btn('Browse recipes',()=>go('recipes'),'choice'),btn('Explore historical archive',()=>openArchive(),'choice'));
+ if(catalogStatus.startsWith('Partial')||catalogStatus.includes('unavailable'))
+  collection.append(btn('Retry loading catalog',()=>loadCollection(),'choice'));
+ shelf.append(collection);
  $('home-actions').replaceChildren(
   btn('Meal studio',openMealStudio,'primary'),
   btn('Cook with pantry',()=>{selected=[];useMyPantry()},'choice'),
@@ -636,7 +680,7 @@ function renderDashboard(list){
   btn('Use soon · '+soon.length,showUseSoon,'choice'));
 }
 function recipeById(id){
- return allRecipes().find(r=>String(r.id)===String(id)||String(r.id)==='starter-'+String(id));
+ return allRecipes(true).find(r=>String(r.id)===String(id)||String(r.id)==='starter-'+String(id));
 }
 function planRecipe(r,date=today()){
  let d=modal('Plan · '+r.name),input=field(d,'Meal date','date');
@@ -787,21 +831,28 @@ function render(){
   function selectField(label,values,current){
    let group=optionButtons(values,current);d.append(el('h3',label),group.node);return group;
   }
-  let cuisineDraft=new Set(cuisineFilter),cuisineGroup=el('div',null,'actions choice-grid');
+  let cuisineDraft=new Set(cuisineFilter),cuisineGroup=el('div',null,'actions choice-grid'),cuisineSearch=el('input');
+  cuisineSearch.placeholder='Search cuisines';cuisineSearch.setAttribute('aria-label','Search cuisines');
+  cuisineSearch.oninput=()=>drawCuisines();
   function drawCuisines(){
    cuisineGroup.replaceChildren();
    let all=btn('All cuisines',()=>{cuisineDraft.clear();drawCuisines()},cuisineDraft.size?'choice':'primary');
    all.setAttribute('aria-pressed',String(!cuisineDraft.size));cuisineGroup.append(all);
-   for(let c of cuisineNames){
+   for(let c of cuisineNames.filter(c=>Kitchen.search(c,cuisineSearch.value))){
     let on=cuisineDraft.has(c),b=btn(c,()=>{on?cuisineDraft.delete(c):cuisineDraft.add(c);drawCuisines()},on?'primary':'choice');
     b.setAttribute('aria-pressed',String(on));cuisineGroup.append(b);
    }
   }
-  d.append(el('h3','Cuisines'),el('p','Choose any cuisines. Other filters still apply.','muted'),cuisineGroup);drawCuisines();
+  d.append(el('h3','Cuisines'),el('p','Choose any cuisines. Other filters still apply.','muted'),cuisineSearch,cuisineGroup);drawCuisines();
   let timeChoice=selectField('Cooking time',[15,30,45,60,120].map(x=>[x,x===120?'Any time':'Up to '+x+' min']),maxTime);
   let order=selectField('Sort by',['Best match','Fewest missing','Use soon','More variety'].map(x=>[x,x]),sortMode);
   let availableChoice=choiceButton('Ready to cook',ready),nearChoice=choiceButton('Up to 2 missing',nearOnly);
-  d.append(availableChoice,nearChoice,btn('Apply filters',()=>{
+  let archiveChoice=choiceButton('Include historical archive',includeHistorical);
+  d.append(availableChoice,nearChoice,archiveChoice,el('p','Historical methods may need adaptation. The archive is downloaded on first use.','muted'),btn('Apply filters',async()=>{
+   if(archiveChoice.checked&&!historicalCatalog.length){
+    try{await loadHistorical();}catch(e){toast('Archive unavailable. Check your connection and retry.');return}
+   }
+   includeHistorical=archiveChoice.checked;
    cuisineFilter=cuisineDraft;maxTime=Number(timeChoice.value);sortMode=order.value;
    ready=availableChoice.checked;nearOnly=nearChoice.checked;$('modal').close();render();
   },'primary'));
@@ -864,14 +915,15 @@ function render(){
   for(let t of courseFilter)activeFilters.append(btn('Category: '+t+' ×',()=>{courseFilter.delete(t);updateCategoryButtons();draw()},'choice'));
   for(let t of cuisineFilter)activeFilters.append(btn('Cuisine: '+t+' ×',()=>{cuisineFilter.delete(t);draw()},'choice'));
   if(soonOnly)activeFilters.append(btn('Use soon ×',()=>{soonOnly=false;draw()},'choice'));
-  if(courseFilter.size||cuisineFilter.size||ready||nearOnly||soonOnly||maxTime!==120){
+  if(includeHistorical)activeFilters.append(btn('Historical archive ×',()=>{includeHistorical=false;render()},'choice'));
+  if(courseFilter.size||cuisineFilter.size||ready||nearOnly||soonOnly||includeHistorical||maxTime!==120){
    activeFilters.append(btn('Clear filters',()=>{
-    courseFilter.clear();cuisineFilter.clear();ready=false;nearOnly=false;soonOnly=false;readyButton.checked=false;nearButton.checked=false;
+    courseFilter.clear();cuisineFilter.clear();ready=false;nearOnly=false;soonOnly=false;includeHistorical=false;readyButton.checked=false;nearButton.checked=false;
     if(maxTime!==120){maxTime=120;render();return}
     updateCategoryButtons();draw();
    }));
   }
-  filterButton.textContent=cuisineFilter.size?'Filters · '+cuisineFilter.size:'Filters';categoryMenu.textContent=courseFilter.size?'Categories · '+courseFilter.size:'All categories';let found=list.filter(r=>(tab!=='recipes'||!favoritesOnly||data.favorites.includes(String(r.id)))&&ChichaIntel.matchesFacets(facetMap.get(String(r.id)),courseFilter,cuisineFilter)&&(!pantryFocused||r.matched>0)&&(!selectionMode||r.selectionMatches>0||(includePantry&&r.matched>0))&&(!soonOnly||r.soonItems.length>0)&&(!ready||(!r.catalog&&!!r.steps&&!r.missing.length))&&(!nearOnly||r.missing.length<=2)&&(maxTime===120||(!r.catalog&&r.time&&r.time<=maxTime))&&Kitchen.search(recipeText(r),query));filtered=found;randomButton.disabled=!found.length;resultCount.textContent=found.length+' recipes';grid.replaceChildren(...found.slice(0,48).map(recipeCard));if(found.length>48){let offset=48;let more=btn('Show more · '+(found.length-offset)+' remaining',()=>{grid.append(...found.slice(offset,offset+48).map(recipeCard));offset+=48;if(offset>=found.length)more.remove();else more.textContent='Show more · '+(found.length-offset)+' remaining'});grid.append(more)}if(!found.length)grid.append(el('p','No matches. Check your pantry or adjust the filters.','empty'),btn('Browse all recipes',()=>{selectionMode=false;pantryFocused=false;selected=[];go('recipes')},'primary'))}
+  filterButton.textContent=cuisineFilter.size?'Filters · '+cuisineFilter.size:'Filters';categoryMenu.textContent=courseFilter.size?'Categories · '+courseFilter.size:'All categories';let found=list.filter(r=>(tab!=='recipes'||!favoritesOnly||data.favorites.includes(String(r.id)))&&ChichaIntel.matchesFacets(facetMap.get(String(r.id)),courseFilter,cuisineFilter)&&(!pantryFocused||r.matched>0)&&(!selectionMode||r.selectionMatches>0||(includePantry&&r.matched>0))&&(!soonOnly||r.soonItems.length>0)&&(!ready||(!r.catalog&&!r.historical&&!!r.steps&&!r.missing.length))&&(!nearOnly||r.missing.length<=2)&&(maxTime===120||(!r.catalog&&r.time&&r.time<=maxTime))&&Kitchen.search(recipeText(r),query));filtered=found;randomButton.disabled=!found.length;resultCount.textContent=found.length+' recipes'+(includeHistorical?' · including historical archive':'')+' · '+catalogStatus;grid.replaceChildren(...found.slice(0,48).map(recipeCard));if(found.length>48){let offset=48;let more=btn('Show more · '+(found.length-offset)+' remaining',()=>{grid.append(...found.slice(offset,offset+48).map(recipeCard));offset+=48;if(offset>=found.length)more.remove();else more.textContent='Show more · '+(found.length-offset)+' remaining'});grid.append(more)}if(!found.length)grid.append(el('p','No matches. Check your pantry or adjust the filters.','empty'),btn('Browse all recipes',()=>{selectionMode=false;pantryFocused=false;selected=[];go('recipes')},'primary'))}
  // Typing only updates a small suggestion list. The result grid stays in place
  // until the user explicitly searches, avoiding keyboard/scroll jumps on phones.
  let searchTimer,composing=false;
@@ -1074,8 +1126,57 @@ $('backup').onclick=()=>{
  d.append(btn('Sync now',()=>syncKitchen(),'primary'));
  let manage=el('details');manage.append(el('summary','Device & connection settings'),btn('Open profile settings',()=>{$('modal').close();$('profile-btn').click()}));d.append(manage);
 };
+function refreshCatalogView(){
+ const active=document.activeElement,editing=active&&['INPUT','TEXTAREA','SELECT'].includes(active.tagName);
+ if((tab==='discover'||tab==='recipes')&&!editing&&!$('modal').open&&!drafts.size){
+  let y=typeof window!=='undefined'?window.scrollY:0;render();
+  if(typeof window!=='undefined')window.scrollTo(0,y);
+ }else queueViewUpdate();
+}
+async function readCatalogFiles(paths){
+ let all=[];
+ for(let i=0;i<paths.length;i+=4){
+  let group=await Promise.all(paths.slice(i,i+4).map(async path=>{
+   let response=await fetch(path);if(!response.ok)throw Error('Collection unavailable');
+   let rows=await response.json();if(!Array.isArray(rows))throw Error('Invalid collection');return rows;
+  }));all.push(...group.flat());
+ }return all;
+}
+async function getCatalogManifest(){
+ if(!catalogManifest){let r=await fetch('data/catalog-manifest.json');if(!r.ok)throw Error('Catalog unavailable');catalogManifest=await r.json()}
+ return catalogManifest;
+}
 async function loadCollection(){
- try{let all=[];for(let start=0;start<16;start+=4){let group=await Promise.all(Array.from({length:Math.min(4,16-start)},(_,j)=>fetch('data/recipes-'+String(start+j).padStart(2,'0')+'.json').then(r=>{if(!r.ok)throw Error('Collection unavailable');return r.json()})));all.push(...group.flat())}importedCatalog=all;queueViewUpdate();}catch(e){console.warn('Additional collection unavailable',e)}
+ let failures=0,all=[];
+ try{
+  // Existing and new shelves load independently. A failed shelf must not hide
+  // the successfully loaded recipes or silently claim the catalog is complete.
+  let manifest=await getCatalogManifest().catch(()=>{failures++;return null});
+  let paths=[...Array.from({length:16},(_,i)=>'data/recipes-'+String(i).padStart(2,'0')+'.json'),...(manifest?.world?.files||[])];
+  for(let i=0;i<paths.length;i+=4){
+   let group=await Promise.allSettled(paths.slice(i,i+4).map(p=>readCatalogFiles([p])));
+   for(let r of group)if(r.status==='fulfilled')all.push(...r.value);else failures++;
+  }
+  importedCatalog=all;catalogStatus=failures?'Partial catalog · reconnect to retry':'Catalog loaded';
+ }catch(e){catalogStatus='Catalog unavailable';console.warn(e)}
+ refreshCatalogView();
+}
+async function loadHistorical(){
+ if(historicalCatalog.length)return historicalCatalog;
+ if(!historyLoad)historyLoad=(async()=>{
+  let manifest=await getCatalogManifest(),rows=await readCatalogFiles(manifest.heritage.files);
+  historicalCatalog=rows;return rows;
+ })().finally(()=>{historyLoad=null});
+ return historyLoad;
+}
+async function openArchive(){
+ let d=modal('Historical recipe archive'),status=el('p','Loading archive…','muted');d.append(status);
+ try{
+  let rows=await loadHistorical();
+  if(!$('modal').open||status.isConnected===false)return;
+  status.textContent=rows.length+' historical recipes are ready to browse. Review original methods before cooking.';
+  d.append(btn('Browse historical archive',()=>{includeHistorical=true;$('modal').close();go('recipes')},'primary'));
+ }catch(e){status.textContent='Could not load the archive. Connect to the internet and try again.'}
 }
 let installPrompt=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;let b=$('install');if(b)b.hidden=false});

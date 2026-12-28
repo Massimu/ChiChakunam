@@ -61,7 +61,7 @@ function recommend(recipes,pantry,history,prefs,date,facets=()=>({courses:[],cui
  const last=new Map();for(const h of history||[])if(Number.isFinite(Number(h.at)))last.set(String(h.id),Math.max(last.get(String(h.id))||0,Number(h.at)));
  const today=Date.parse(date+'T00:00:00Z');
  return recipes.filter(r=>{
-  if(r.catalog||!String(r.steps||'').trim()||!r.ingredients?.length)return false;
+  if(r.historical||r.catalog||!String(r.steps||'').trim()||!r.ingredients?.length)return false;
   if(p.maxMinutes&&(!Number(r.time)||Number(r.time)>p.maxMinutes))return false;
   if(p.exclusions.some(x=>matchesExclusion(r,x)))return false;
   const f=facets(r);

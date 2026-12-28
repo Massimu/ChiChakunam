@@ -143,7 +143,7 @@ function expiringItems(pantry,date,days=3){
  return pantry.filter(p=>p.expiry&&shiftDate(p.expiry,0)&&p.expiry>=date&&p.expiry<=end).sort((a,b)=>a.expiry.localeCompare(b.expiry));
 }
 function dailyPick(list,date){
- let pool=list.filter(r=>!r.catalog&&String(r.steps||'').trim());
+ let pool=list.filter(r=>!r.historical&&!r.catalog&&String(r.steps||'').trim());
  if(!pool.length)return null;
  // Stable daily tie-breaking keeps the suggestion consistent on refresh.
  function hash(id){let h=2166136261;for(let c of date+'|'+id)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0}

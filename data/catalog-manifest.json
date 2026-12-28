@@ -1,0 +1,39 @@
+{
+  "world": {
+    "count": 486,
+    "files": [
+      "data/world-00.json",
+      "data/world-01.json",
+      "data/world-02.json",
+      "data/world-03.json"
+    ]
+  },
+  "heritage": {
+    "count": 5351,
+    "files": [
+      "data/heritage-00.json",
+      "data/heritage-01.json",
+      "data/heritage-02.json",
+      "data/heritage-03.json",
+      "data/heritage-04.json",
+      "data/heritage-05.json",
+      "data/heritage-06.json",
+      "data/heritage-07.json",
+      "data/heritage-08.json",
+      "data/heritage-09.json",
+      "data/heritage-10.json",
+      "data/heritage-11.json",
+      "data/heritage-12.json",
+      "data/heritage-13.json",
+      "data/heritage-14.json",
+      "data/heritage-15.json",
+      "data/heritage-16.json",
+      "data/heritage-17.json",
+      "data/heritage-18.json",
+      "data/heritage-19.json",
+      "data/heritage-20.json",
+      "data/heritage-21.json",
+      "data/heritage-22.json"
+    ]
+  }
+}

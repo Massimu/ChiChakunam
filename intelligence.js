@@ -193,7 +193,7 @@ const courseAliases={
  'drink':'Drinks','drinks':'Drinks','cookie':'Cookies','cookies':'Cookies',
  'pastry':'Pastries','pastries':'Pastries','preserve':'Preserves','preserves':'Preserves'
 };
-const cuisineNames=['Persian','Persian inspired','Italian','French','Greek','Spanish','American','Chinese','Russian','Hungarian','Middle Eastern','Nordic','Jewish','Mexican','Indian','Thai','British','Turkish','Asian','Polish','International'];
+const cuisineNames=["Persian", "Persian inspired", "Italian", "French", "Greek", "Spanish", "American", "Chinese", "Russian", "Hungarian", "Middle Eastern", "Nordic", "Jewish", "Mexican", "Indian", "Thai", "British", "Turkish", "Asian", "Polish", "International", "Caribbean", "Georgian", "Japanese", "Vietnamese", "Peruvian", "Korean", "Israeli", "Brazilian", "Moroccan", "Austrian", "Portuguese", "Argentinian", "Indonesian", "Filipino", "Ukrainian", "Czech", "Swedish", "Egyptian", "Lebanese", "Uzbek", "Pakistani", "Malaysian", "Dutch", "Ethiopian", "Cuban", "Jamaican", "Nigerian", "Colombian", "Nepali", "Sri Lankan", "Serbian", "Danish", "Romanian", "Bulgarian", "Finnish", "Irish", "Croatian", "Norwegian", "Belgian", "Swiss", "Armenian", "Azerbaijani", "Kazakh", "Slovak", "Chilean", "Venezuelan", "Bolivian", "Ecuadorian", "Iraqi", "Jordanian", "Tunisian", "Algerian", "Lithuanian", "Latvian", "Estonian", "Belarusian", "Burmese", "Khmer", "Singaporean", "Taiwanese", "Kenyan", "Ghanaian", "Senegalese", "South African", "Icelandic", "Slovenian", "Bosnian", "Macedonian", "Australian", "New Zealand", "Canadian", "Costa Rican", "Mongolian", "Kyrgyz", "Tajik", "Afghan", "Syrian", "Omani", "Sudanese", "Tanzanian", "Bengali", "Lao", "Cypriot", "Maltese", "Uruguayan", "Guatemalan", "Dominican", "Trinidadian", "Albanian", "Moldovan", "Luxembourgish", "Turkmen", "Saudi", "Yemeni", "Emirati", "Kuwaiti", "Cameroonian", "Ivorian", "Mozambican", "Malagasy", "Honduran", "Nicaraguan", "Panamanian", "Paraguayan", "Kosovar", "Montenegrin", "Bhutanese", "Maldivian", "Ugandan", "Zimbabwean", "Congolese", "Malian"];
 const cuisineMap=new Map(cuisineNames.map(n=>[fold(n),n]));
 for(let [k,v] of [['iranian','Persian'],['persian cuisine','Persian'],['middle_eastern','Middle Eastern'],['persian-inspired','Persian inspired']])cuisineMap.set(k,v);
 const titleRules=[
@@ -230,7 +230,28 @@ const reviewedCourses={
  'starter-0':['Main dishes'],'starter-2':['Rice dishes'],'starter-6':['Rice dishes'],
  'starter-9':['Side dishes'],'starter-11':['Rice dishes']
 };
+// Historical titles often retain their original language. These conservative
+// title rules add navigational labels only when a dish type is explicit.
+const archiveCourseRules=[
+ ['Soups',/\b(soup|soupe|sopa|zuppa|potage|consomm[eé]|bisque|chowder|borscht|gazpacho|broth)\b/i],
+ ['Salads',/\b(salad|salade|ensalada|insalata|coleslaw)\b/i],
+ ['Sauces & dips',/\b(sauce|salsa|sugo|gravy|chutney|relish|dressing|dip)\b/i],
+ ['Preserves',/\b(pickle|pickles|jam|jelly|marmalade|preserve|preserves|chutney)\b/i],
+ ['Drinks',/\b(ade|lemonade|punch|beverage|drink|sherbet|syrup|tea|coffee)\b/i],
+ ['Cakes',/\b(cake|cakes|gateau|gâteau|torta|torte|cupcake|muffin)\b/i],
+ ['Cookies',/\b(cookie|cookies|biscuit|biscuits|biscotti|macaroon|wafer)\b/i],
+ ['Desserts',/\b(pudding|custard|compote|ice cream|sorbet|mousse|jelly|cream dessert|sweets|candy|fudge)\b/i],
+ ['Bread',/\b(bread|rolls|flatbread|naan|loaf|brioche|focaccia|tortilla)\b/i],
+ ['Pastries',/\b(pastry|pastries|pie|pasty|empanada|strudel|turnover|tart)\b/i],
+ ['Pasta & noodles',/\b(pasta|noodles|spaghetti|macaroni|ravioli|lasagne|lasagna)\b/i],
+ ['Rice dishes',/\b(pilaf|pilau|risotto|rice dish|paella)\b/i],
+ ['Stews',/\b(stew|ragout|rag[uû]t|goulash|casserole|fricassee|curry)\b/i],
+ ['Main dishes',/\b(roast|roasted|chicken|beef|lamb|pork|veal|duck|turkey|fish|salmon|cod|shrimp|prawns|omelet|omelette)\b/i]
+];
+const facetCache=new Map();
 function recipeFacets(r){
+ const signature=JSON.stringify([r.id,r.name,r.fa,r.type,r.tags,r.historical]);
+ if(facetCache.has(signature))return facetCache.get(signature);
  let courses=new Set(),cuisines=new Set(),raw=[r.type,...(r.tags||[])].filter(Boolean);
  for(let t of raw){
   let k=fold(t),c=Object.hasOwn(courseAliases,k)?courseAliases[k]:null,cuisine=cuisineMap.get(k);
@@ -252,9 +273,13 @@ function recipeFacets(r){
   courses=new Set(reviewedCourses[String(r.id)]);
   if(courses.has('Stews')||courses.has('Rice dishes'))courses.add('Main dishes');
  }
+ if(!courses.size&&r.historical){
+  let match=archiveCourseRules.find(([,re])=>re.test(r.name||''));if(match)courses.add(match[0]);
+ }
  if(!courses.size)courses.add('Uncategorized');
  if(!cuisines.size)cuisines.add('Unspecified');
- return {courses:[...courses],cuisines:[...cuisines]};
+ let result={courses:[...courses],cuisines:[...cuisines]};
+ if(facetCache.size>16000)facetCache.clear();facetCache.set(signature,result);return result;
 }
 // Choices within a group are alternatives. Independent groups must all match.
 function matchesFacets(f,courses,cuisines){
