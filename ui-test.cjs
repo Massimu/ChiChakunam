@@ -11,7 +11,7 @@ const ctx=vm.createContext({document:doc,localStorage:{getItem:k=>storage.get(k)
 function run(s){return vm.runInContext(s,ctx)}
 function findDraft(node,key){if(!node||typeof node!=='object')return null;if(node.dataset?.draft===key)return node;for(let c of node.children||[]){let found=findDraft(c,key);if(found)return found}return null}
 (async()=>{
- for(let file of ['taxonomy.js','intelligence.js','recipe-intake.js','recipes-persian.js','recipes-bakery.js','recipes-home.js','recipes-collection.js','recipes-extra.js','profiles.js','catalog.js','starter-data.js','kitchen.js','sync.js','app.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx,{filename:file});
+ for(let file of ['taxonomy.js','intelligence.js','recipe-intake.js','recipes-persian.js','recipes-bakery.js','recipes-home.js','recipes-collection.js','recipes-extra.js','profiles.js','catalog.js','starter-data.js','kitchen.js','meal-studio.js','sync.js','app.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx,{filename:file});
  await new Promise(resolve=>setImmediate(resolve));
  assert.ok(ids.get('view').children.length);
  for(let tab of ['pantry','discover','recipes','shop','plan','history'])run('go('+JSON.stringify(tab)+')');
@@ -50,6 +50,8 @@ function findDraft(node,key){if(!node||typeof node!=='object')return null;if(nod
  assert.ok(ids.get('dialog').children.length>=6);
  run("shoppingPreview(['Rice','Egg'],'Shopping')");
  assert.ok(ids.get('dialog').children.length>=4);
+ run("openMealStudio()");assert.ok(ids.get('dialog').children.length>=5);
+ run("data.plan[today()]='test';sizedShopping(Kitchen.weekDates(today()))");
  run("suggestPlan(Kitchen.weekDates(today()))");
  assert.ok(ids.get('dialog').children.length>=4);
  console.log('Recipe sources, notes, shopping preview and plan suggestions rendered');

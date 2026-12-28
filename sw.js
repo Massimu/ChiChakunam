@@ -1,6 +1,6 @@
 // Cache one complete app shell together. API requests are never cached.
-const CACHE='chicha-shell-20';
-const FILES=['./','./index.html','./style.css','./app.js','./recipes-persian.js','./recipes-bakery.js','./community-recipes.json','./recipes-home.js','./recipes-collection.js','./recipes-extra.js','./intelligence.js','./taxonomy.js','./profiles.js','./recipe-intake.js','./device.js','./catalog.js','./starter-data.js','./kitchen.js','./sync.js','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png'];
+const CACHE='chicha-shell-21';
+const FILES=['./','./index.html','./style.css','./app.js','./recipes-persian.js','./recipes-bakery.js','./community-recipes.json','./recipes-home.js','./recipes-collection.js','./recipes-extra.js','./intelligence.js','./taxonomy.js','./profiles.js','./recipe-intake.js','./device.js','./catalog.js','./starter-data.js','./kitchen.js','./meal-studio.js','./meal-studio.css','./sync.js','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png'];
 FILES.push('./art/kitchen-table.svg','./art/bowl.svg','./art/soup.svg','./art/bake.svg','./art/plate.svg');
 FILES.push(...Array.from({length:16},(_,i)=>'./data/recipes-'+String(i).padStart(2,'0')+'.json'));
 self.addEventListener('install',e=>e.waitUntil(

@@ -209,7 +209,7 @@ function recipeDetail(r){
   badges.append(el('span',label,'pill'));
  d.append(badges);
  let primary=el('div',null,'detail-primary');
- primary.append(btn('Cook this dish',()=>cookDish(r),'primary'),btn('Plan meal',()=>planRecipe(r)),btn('Your notes',()=>editRecipeNote(r)));
+ primary.append(btn('Cook this dish',()=>cookDish(r),'primary'),btn('Plan meal',()=>planRecipe(r)),btn('Adjust portions',()=>showPortions(r)),btn('Your notes',()=>editRecipeNote(r)));
  d.append(primary,el('h3','Ingredients'));
  let rows=el('div',null,'ingredient-rows');
  for(let [idx,i] of r.ingredients.entries()){
@@ -266,7 +266,7 @@ function cookDish(r){
  d.append(stage);
  let ingredients=el('details');ingredients.append(el('summary','Ingredients & amounts'));
  for(let [i,name] of r.ingredients.entries())ingredients.append(el('p',ingredientText(name)+(r.amounts?.[i]?' · '+r.amounts[i]:''),'pill'));
- d.append(ingredients,btn('Back to recipe',()=>recipeDetail(r)));draw();
+ d.append(ingredients,portionPanel(r),btn('Back to recipe',()=>recipeDetail(r)));draw();
 }
 function reviewCooking(r){
  let d=modal('Review pantry · '+r.name),rows=Kitchen.cookingInventory(r,data.pantry,today());
@@ -481,6 +481,127 @@ function showUseSoon(){
  if(!items.length)d.append(el('p','No upcoming dates recorded.','empty'));
  d.append(btn('Find meals using these items',()=>{$('modal').close();startDiscovery('soon')},'primary'));
 }
+// The studio keeps its draft in the dialog until explicitly saved. No private
+// preferences or shopping changes are sent to a public catalog.
+function openMealStudio(){
+ let prefs=MealStudio.preferences(data.preferences),d=modal('Meal studio'),pool=allRecipes();
+ d.className='meal-studio-content';
+ let facets=new Map(pool.map(r=>[String(r.id),ChichaIntel.recipeFacets(r)]));
+ let results=el('div',null,'studio-results'),summary=el('p','','muted'),limit=8,previous=null,random=null;
+ d.append(el('p','Build a meal around your pantry, available time and preferences. Results explain their matches.','muted'));
+ let controls=el('section',null,'studio-controls');
+ function group(title,node){let box=el('div',null,'studio-group');box.append(el('h3',title),node);controls.append(box)}
+ function changed(){limit=8;random=null;draw()}
+ group('Default portions',optionButtons([1,2,3,4,5,6,8,10,12].map(x=>[x,String(x)]),prefs.servings,v=>{prefs.servings=Number(v)}).node);
+ group('Recommendation priority',optionButtons(MealStudio.modes.map(x=>[x,x]),prefs.mode,v=>{prefs.mode=v;changed()}).node);
+ group('Maximum time',optionButtons([[0,'Any time'],...[15,30,45,60,90].map(x=>[x,x+' min'])],prefs.maxMinutes,v=>{prefs.maxMinutes=Number(v);changed()}).node);
+ group('Missing ingredients',optionButtons([[0,'Ready now'],[2,'Up to 2'],[5,'Up to 5'],[20,'Up to 20'],[100,'Any']],prefs.maxMissing,v=>{prefs.maxMissing=Number(v);changed()}).node);
+ function multi(title,key,values){
+  let node=el('div',null,'actions choice-grid');
+  for(let value of values)node.append(choiceButton(value,prefs[key].includes(value),on=>{
+   prefs[key]=on?[...prefs[key],value]:prefs[key].filter(x=>x!==value);changed();
+  }));
+  group(title,node);
+ }
+ multi('Cuisine · select any','cuisines',[...new Set([...facets.values()].flatMap(f=>f.cuisines))].filter(x=>x!=='Unspecified').sort());
+ multi('Course · select any','courses',ChichaIntel.courseNames);
+ let exclusion=el('div'),input=el('input'),hints=el('div',null,'suggestions'),chips=el('div',null,'actions choice-grid');
+ input.placeholder='Ingredient to avoid / ماده غذایی';input.setAttribute('aria-label','Ingredient to exclude');
+ function drawExclusions(){chips.replaceChildren(...prefs.exclusions.map(x=>btn(x+' ×',()=>{prefs.exclusions=prefs.exclusions.filter(y=>y!==x);drawExclusions();changed()},'choice selected')))}
+ function addExclusion(x){x=x.trim();if(x&&!prefs.exclusions.some(y=>norm(y)===norm(x))&&prefs.exclusions.length<20)prefs.exclusions.push(x);input.value='';hints.replaceChildren();drawExclusions();changed()}
+ suggest(input,hints,addExclusion);exclusion.append(input,hints,btn('Add exclusion',()=>addExclusion(input.value),'choice'),chips,
+ el('p','Matches ingredient names only. Check full recipes and packaging for allergens.','muted'));drawExclusions();group('Ingredient exclusions',exclusion);
+ d.append(controls,btn('Save preferences to profile',()=>{data.preferences=MealStudio.preferences(prefs);save();toast('Meal preferences saved')},'primary'),
+ el('h3','Your matches'),summary,btn('Surprise me',()=>{let list=matches();random=Kitchen.pickRandom(list,previous);previous=random?.id??null;draw()},'choice'),results);
+ function matches(){return MealStudio.recommend(pool,currentPantry(),data.cooked,prefs,today(),r=>facets.get(String(r.id)))}
+ function card(r){
+  let c=el('article',null,'studio-result'),body=el('div',null,'studio-result-body');
+  c.append(body);body.append(el('span',Math.round(r.coverage*100)+'% PANTRY MATCH','eyebrow'),el('h3',r.name));
+  if(r.fa)body.append(el('p',r.fa,'persian'));
+  let badges=el('div',null,'actions');
+  for(let s of [r.time?r.time+' min':'Time not recorded',r.missing.length?r.missing.length+' to get':'Ready by ingredient name',
+   ...(r.usedSoon.length?['Uses dated items']:[]),...(r.recent?['Cooked recently']:[])])badges.append(el('span',s,'pill'));
+  body.append(badges);
+  if(r.missing.length)body.append(el('p','Missing: '+r.missing.slice(0,6).map(ingredientText).join(', ')+(r.missing.length>6?' …':''),'muted'));
+  let actions=el('div',null,'actions');actions.append(btn('View recipe',()=>recipeDetail(r),'primary'),btn('Plan',()=>planRecipe(r),'choice'));
+  body.append(actions);return c;
+ }
+ function draw(){
+  let list=matches();summary.textContent=list.length+' complete recipes match your filters'+(random?' · Random pick':'');
+  results.replaceChildren(...(random?[random]:list.slice(0,limit)).map(card));
+  if(!list.length)results.append(el('p','No matches. Try relaxing the time, course or ingredient filters.','empty'));
+  if(!random&&list.length>limit)results.append(btn('Show more',()=>{limit+=8;draw()},'choice'));
+  if(random)results.append(btn('Show all matches',()=>{random=null;draw()},'choice'));
+ }
+ draw();
+}
+// Yield is user-supplied because not every catalog recipe records servings.
+function portionPanel(r){
+ let panel=el('section',null,'studio-controls'),base=el('input'),target=el('input'),preview=el('div',null,'studio-amounts');
+ base.type=target.type='number';base.min=target.min='1';base.max=target.max='50';base.step=target.step='1';
+ base.value=data.servingBases[String(r.id)]||'';target.value=data.preferences.servings;
+ function label(text,i){let l=el('label',text);l.append(i);return l}
+ function draw(){
+  let b=Number(base.value),t=Number(target.value),valid=Number.isInteger(b)&&b>=1&&b<=50&&Number.isInteger(t)&&t>=1&&t<=50;
+  preview.replaceChildren();
+  if(!valid){preview.append(el('p','Enter the original yield and desired portions to scale quantities.','muted'));return}
+  for(let [i,name] of r.ingredients.entries()){
+   let scaled=MealStudio.scaleAmount(r.amounts?.[i],b,t),row=el('div',null,'ingredient-row');
+   row.append(el('strong',ingredientText(name)),el('span',scaled.text+(scaled.scaled?'':' · check quantity'),'pill'));preview.append(row);
+  }
+ }
+ base.oninput=target.oninput=draw;
+ panel.append(el('h3','Adjust portions'),el('p','Enter the yield of the original recipe. Only recognizable quantities are scaled. Cooking times and temperatures need separate review.','muted'),
+ label('Original portions',base),label('Desired portions',target),preview,btn('Save original yield',()=>{
+  let n=Number(base.value);if(!Number.isInteger(n)||n<1||n>50){toast('Enter a yield from 1 to 50.');return}
+  data.servingBases[String(r.id)]=n;save();toast('Recipe yield saved');
+ },'choice'));draw();return panel;
+}
+function showPortions(r){let d=modal('Portions · '+r.name);d.className='meal-studio-content';d.append(portionPanel(r),btn('Back to recipe',()=>recipeDetail(r),'choice'))}
+// Build a consolidated shopping list from explicit yields. Unknown quantities
+// are retained as review items and pantry quantities are never assumed.
+function sizedShopping(days){
+ let meals=days.map(day=>({day,recipe:recipeById(data.plan[day]),servings:data.preferences.servings})).filter(m=>m.recipe);
+ let d=modal('Portion-aware shopping'),preview=el('div'),inputs=new Map(),yieldInputs=new Map();
+ d.className='meal-studio-content';
+ if(!meals.length){d.append(el('p','Plan a meal first.','empty'));return}
+ d.append(el('p','Set portions for each meal and the original recipe yield. Pantry matching checks names only. Review quantities before shopping.','muted'));
+ for(let m of meals){
+  let n=el('input');n.type='number';n.min='1';n.max='50';n.step='1';n.value=m.servings;inputs.set(m.day,n);
+  let l=el('label',m.day+' · '+m.recipe.name);l.append(n);d.append(l);
+  let id=String(m.recipe.id);if(!yieldInputs.has(id)){
+   let b=el('input');b.type='number';b.min='1';b.max='50';b.step='1';b.value=data.servingBases[id]||'';b.placeholder='Unknown';
+   let bl=el('label','Original portions · '+m.recipe.name);bl.append(b);d.append(bl);yieldInputs.set(id,b);
+  }
+ }
+ let rows=[],chosen=new Set(),add=btn('Add selected to shopping',()=>{
+  let existing=new Set(data.shopping.map(norm));
+  for(let row of rows)if(chosen.has(norm(row.name))&&!existing.has(norm(row.name))){
+   data.shopping.push(row.name);existing.add(norm(row.name));
+   data.shoppingDetails[norm(row.name)]=[row.amount,row.review?'Check quantity':''].filter(Boolean).join(' · ');
+  }
+  for(let [id,input] of yieldInputs){let n=Number(input.value);if(Number.isInteger(n)&&n>=1&&n<=50)data.servingBases[id]=n}
+  save();$('modal').close();render();toast('Shopping list updated');
+ },'primary');
+ function generate(){
+  for(let m of meals){let n=Number(inputs.get(m.day).value);if(!Number.isInteger(n)||n<1||n>50){toast('Enter valid portions for each meal.');return}m.servings=n}
+  let bases={...data.servingBases};for(let [id,i] of yieldInputs){let n=Number(i.value);if(Number.isInteger(n)&&n>=1&&n<=50)bases[id]=n;else delete bases[id]}
+  rows=MealStudio.shopping(meals,currentPantry(),bases,today());chosen=new Set();preview.replaceChildren();
+  let existing=new Set(data.shopping.map(norm));
+  for(let row of rows){
+   let key=norm(row.name);if(existing.has(key)){preview.append(el('p',ingredientText(row.name)+' · Already listed','pill'));continue}
+   chosen.add(key);preview.append(choiceButton(ingredientText(row.name)+' · '+(row.amount||'Quantity to check')+(row.review?' · Review':''),true,on=>{
+    on?chosen.add(key):chosen.delete(key);add.disabled=!chosen.size;
+   }));
+  }
+  if(!rows.length)preview.append(el('p','All ingredient names are in your pantry. Check quantities separately.','muted'));
+  add.disabled=!chosen.size;
+ }
+ function invalidate(){rows=[];chosen.clear();preview.replaceChildren();add.disabled=true}
+ for(let input of [...inputs.values(),...yieldInputs.values()])input.oninput=invalidate;
+ add.disabled=true;d.append(btn('Preview shopping quantities',generate,'choice'),preview,add);
+}
+
 function renderDashboard(list){
  let soon=Kitchen.expiringItems(data.pantry,today()),pick=Kitchen.dailyPick(list,today()),panel=$('daily-pick');
  panel.replaceChildren();
@@ -509,7 +630,8 @@ function renderDashboard(list){
  }
  shelf.append(heading,cards);
  $('home-actions').replaceChildren(
-  btn('Cook with pantry',()=>{selected=[];useMyPantry()},'primary'),
+  btn('Meal studio',openMealStudio,'primary'),
+  btn('Cook with pantry',()=>{selected=[];useMyPantry()},'choice'),
   btn('Plan the week',()=>{planWeekOffset=0;go('plan')},'choice'),
   btn('Use soon · '+soon.length,showUseSoon,'choice'));
 }
@@ -570,12 +692,12 @@ function receiveShopping(name){
    if(!confirm('This item is already in your pantry. Replace its quantity and date?'))return;
    existing.qty=qty.value.trim();existing.expiry=expiry.value;
   }else data.pantry.push(Kitchen.item({name,qty:qty.value.trim(),expiry:expiry.value}));
-  data.shopping.splice(idx,1);save();$('modal').close();render();toast('Moved to pantry');
+  data.shopping.splice(idx,1);delete data.shoppingDetails[norm(name)];save();$('modal').close();render();toast('Moved to pantry');
  },'primary'));
 }
 // Preview a varied plan before making any changes to the saved calendar.
 function suggestPlan(days){
- let seed=0,proposed={},list=Kitchen.recommend(allRecipes(),currentPantry(),data.cooked,today());
+ let seed=0,proposed={},list=MealStudio.recommend(allRecipes(),currentPantry(),data.cooked,data.preferences,today(),ChichaIntel.recipeFacets).map(r=>({...r,soonItems:r.usedSoon,recentlyCooked:r.recent}));
  let d=modal('Suggest meals for this week'),preview=el('div',null,'plan-preview');
  function draw(){
   proposed=Kitchen.suggestWeek(list,days,data.plan,today(),data.notes,seed);
@@ -595,7 +717,7 @@ function suggestPlan(days){
   for(let [day,id] of entries)data.plan[day]=id;
   save();$('modal').close();render();toast('Meal plan updated');
  },'primary');
- d.append(el('p','Suggestions use pantry matches, recent meals, your ratings and variety. Existing meals stay unchanged.','muted'),
+ d.append(el('p','Suggestions use your meal studio filters, pantry matches, recent meals, ratings and variety. Existing meals stay unchanged.','muted'),
   preview,btn('Try different suggestions',()=>{seed++;draw()}),apply);draw();
 }
 function renderPlan(v){
@@ -603,7 +725,7 @@ function renderPlan(v){
  v.append(el('span','MEAL PLANNER','eyebrow'),el('h2','Your week'));
  let label=new Date(days[0]+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone:'UTC'})+' – '+new Date(days[6]+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
  bar.append(btn('Previous',()=>{planWeekOffset--;render()}),el('strong',label),btn('Next',()=>{planWeekOffset++;render()}),btn('This week',()=>{planWeekOffset=0;render()}));
- v.append(bar,btn('Shopping for this week',()=>planShoppingPreview(days),'primary'),btn('Suggest empty days',()=>suggestPlan(days),'choice'));
+ v.append(bar,btn('Portion-aware shopping',()=>sizedShopping(days),'primary'),btn('Basic shopping list',()=>planShoppingPreview(days),'choice'),btn('Suggest empty days',()=>suggestPlan(days),'choice'));
  let grid=el('div',null,'week-grid');
  for(let day of days){
   let card=el('article',null,'card day-card'+(day===today()?' current-day':''));
@@ -800,9 +922,9 @@ function render(){
  for(let [category,names] of [...groups].sort(([a],[b])=>a.localeCompare(b))){
   let group=el('section',null,'card shopping-group');group.append(el('span',names.length+' ITEMS','eyebrow'),el('h3',category));
   for(let name of names){
-   let row=el('div',null,'shopping-row');row.append(el('strong',ingredientText(name)),
+   let row=el('div',null,'shopping-row'),label=el('div');label.append(el('strong',ingredientText(name)));if(data.shoppingDetails[norm(name)])label.append(el('p',data.shoppingDetails[norm(name)],'muted'));row.append(label,
     btn('Mark received',()=>receiveShopping(name),'primary'),btn('Remove',()=>{
-     data.shopping=data.shopping.filter(x=>norm(x)!==norm(name));save();render();
+     data.shopping=data.shopping.filter(x=>norm(x)!==norm(name));delete data.shoppingDetails[norm(name)];save();render();
     }));group.append(row);
   }
   shoppingGrid.append(group);

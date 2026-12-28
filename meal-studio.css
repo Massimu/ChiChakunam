@@ -1,0 +1,30 @@
+/* Meal studio surfaces use explicit foreground/background pairs so controls
+   remain legible on small screens and in browser dark-mode overrides. */
+.meal-studio-content { color:#203b34; }
+dialog:has(.meal-studio-content) { width:min(940px,96vw); background:#f7f8f2; color:#203b34; }
+.meal-studio-content > h2 { font-size:clamp(1.6rem,4vw,2.4rem); letter-spacing:-.045em; }
+.studio-controls,.studio-result { border:1px solid #cbd9ce; border-radius:20px; background:#fff; }
+.studio-controls { padding:clamp(14px,3vw,24px); margin:16px 0; display:grid; gap:18px; }
+.studio-group { min-width:0; border-top:1px solid #e0e7dc; padding-top:12px; }
+.studio-group:first-child { border-top:0; padding-top:0; }
+.studio-group h3,.studio-controls h3 { margin:0 0 8px; }
+.studio-group input,.studio-controls input,.meal-studio-content label input { width:100%; min-width:0; box-sizing:border-box; }
+.meal-studio-content label { display:grid; gap:5px; margin:9px 0; font-weight:650; }
+.meal-studio-content .choice,.studio-result button { min-height:44px; }
+.meal-studio-content .choice.selected { background:#215d47; border-color:#215d47; color:#fff; }
+.meal-studio-content .choice:not(.selected) { background:#fff; color:#25483b; border-color:#b9cbbd; }
+.studio-results { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:14px; margin-top:14px; }
+.studio-result { overflow:hidden; min-width:0; box-shadow:0 3px 12px #203b3409; }
+.studio-result-body { padding:18px; display:flex; flex-direction:column; gap:8px; height:100%; box-sizing:border-box; }
+.studio-result h3,.studio-result p { margin:0; overflow-wrap:anywhere; }
+.studio-result .actions:last-child { margin-top:auto; padding-top:8px; }
+.studio-amounts { display:grid; gap:6px; }
+@media (max-width:600px) {
+ dialog:has(.meal-studio-content) { width:calc(100vw - 16px); max-width:none; padding:16px; max-height:calc(100dvh - 16px); }
+ .studio-controls { padding:13px; border-radius:15px; }
+ .studio-results { grid-template-columns:1fr; }
+ .meal-studio-content .choice-grid { gap:6px; }
+}
+@media (prefers-reduced-motion:reduce) {
+ .meal-studio-content * { scroll-behavior:auto !important; transition:none !important; }
+}

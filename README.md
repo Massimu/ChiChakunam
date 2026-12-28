@@ -10,6 +10,14 @@ The weekly planner supports changing weeks, choosing or replacing a meal, and pr
 
 Cooking mode shows the method one step at a time and opens the existing pantry review before recording a cooked meal. All changes use the existing encrypted profile and automatic sync. Matching uses ingredient names and does not calculate quantities or certify dietary suitability. The planner stores one meal per date.
 
+## Meal studio and portion planning
+
+Open **Discover → Meal studio** to rank complete recipes by pantry coverage, dated ingredients, recent meals or preparation time. Combine cuisine and course selections, set a time limit and missing-ingredient limit, or exclude named ingredients. Save preferences to the encrypted profile to reuse them in weekly suggestions. A surprise pick respects the current filters and avoids an immediate repeat where possible.
+
+Use **Adjust portions** on a recipe or in cooking mode to enter its original yield and preview supported quantities. The app never invents a yield. Under **Plan → Portion-aware shopping**, enter portions for each planned meal, preview consolidated quantities, and select items to add. Unknown amounts and incompatible units are flagged for review. Existing shopping entries are left unchanged.
+
+Preferences, recorded yields and shopping details use the existing private encrypted sync. Ingredient matching checks names only and does not subtract stock quantities or certify allergen safety. Check labels, quantities, cooking times and temperatures yourself. Browser background sync remains subject to device and browser restrictions.
+
 ## Recipe sources and planning
 
 Recipe details show source, revision history and license links separately. The public catalog's Wikimedia source URLs were checked against their page IDs using the Wikimedia API. The audit result is in `source-link-audit.json`. This verifies page identity at the time of the check. It does not validate translations or guarantee future availability.
